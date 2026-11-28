@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 520" width="1240" height="520">
+  <style>text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }</style>
+  <rect width="1240" height="520" rx="12" fill="#0d1117"/>
+  <text x="620.0" y="36" fill="#e6edf3" font-size="19" font-weight="700" text-anchor="middle">Qwen3-1.7B Full 28/28 Zero-Shot PTQ (Zero Training): Sub-3-Bit RCO Phase Transition</text>
+  <text x="620.0" y="58" fill="#8b949e" font-size="12.5" text-anchor="middle">Omnispherepop v1.5.0 · SmoothQuant(0.5) + Hadamard + Any-Rate Mixed 2-Plane / 1-Plane · 48 Held-Out Countdown Tasks</text>
+
+  <!-- Left panel -->
+  <rect x="40" y="80" width="575" height="415" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="327" y="106" fill="#e6edf3" font-size="14" font-weight="700" text-anchor="middle">A. Zero-Shot Reasoning &amp; Format vs Avg Bit-Rate</text>
+  <!-- Gridlines -->
+  <line x1="80" y1="445.0" x2="590" y2="445.0" stroke="#21262d" stroke-width="1"/><text x="72" y="449.0" fill="#8b949e" font-size="10.5" text-anchor="end">0%</text><line x1="80" y1="360.8" x2="590" y2="360.8" stroke="#21262d" stroke-width="1"/><text x="72" y="364.8" fill="#8b949e" font-size="10.5" text-anchor="end">10%</text><line x1="80" y1="276.6" x2="590" y2="276.6" stroke="#21262d" stroke-width="1"/><text x="72" y="280.6" fill="#8b949e" font-size="10.5" text-anchor="end">20%</text><line x1="80" y1="192.4" x2="590" y2="192.4" stroke="#21262d" stroke-width="1"/><text x="72" y="196.4" fill="#8b949e" font-size="10.5" text-anchor="end">30%</text>
+  <text x="116.4" y="463" fill="#8b949e" font-size="10.5" text-anchor="middle">2.0</text><text x="262.1" y="463" fill="#8b949e" font-size="10.5" text-anchor="middle">2.4</text><text x="407.9" y="463" fill="#8b949e" font-size="10.5" text-anchor="middle">2.8</text><text x="553.6" y="463" fill="#8b949e" font-size="10.5" text-anchor="middle">3.2</text>
+  <text x="335" y="484" fill="#c9d1d9" font-size="11.5" text-anchor="middle">Average Bits per Weight (bpw) across ALL 28/28 Layers</text>
+
+  <!-- Phase transition band -->
+  <rect x="345.9" y="125" width="61.9" height="320" fill="#ffcc4d" fill-opacity="0.10"/>
+  <text x="376.9" y="141" fill="#ffcc4d" font-size="10" font-weight="700" text-anchor="middle">CLIFF</text>
+
+  <!-- FP16 baseline -->
+  <line x1="80" y1="234.5" x2="590" y2="234.5" stroke="#8b949e" stroke-dasharray="6,4" stroke-width="1.5"/>
+  <text x="90" y="228.5" fill="#8b949e" font-size="10.5">FP16 Base (25.0%)</text>
+
+  <!-- Curves -->
+  <polyline fill="none" stroke="#7cc4ff" stroke-width="2" stroke-dasharray="5,4" points="116.4,445.0 262.1,339.7 345.4,322.2 407.9,164.3 470.3,216.9 553.6,252.0"/>
+  <polyline fill="none" stroke="#56e0a0" stroke-width="3" points="116.4,445.0 262.1,445.0 345.4,445.0 407.9,322.2 470.3,269.6 553.6,269.6"/>
+  <rect x="112.4" y="441.0" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/><rect x="258.1" y="335.7" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/><rect x="341.4" y="318.2" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/><rect x="403.9" y="160.3" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/><rect x="466.3" y="212.9" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/><rect x="549.6" y="248.0" width="8" height="8" fill="#7cc4ff" stroke="#0d1117" stroke-width="1.5"/>
+  <circle cx="116.4" cy="445.0" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><circle cx="262.1" cy="445.0" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><circle cx="345.4" cy="445.0" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><circle cx="407.9" cy="322.2" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><text x="407.9" y="310.2" fill="#56e0a0" font-size="11" font-weight="700" text-anchor="middle">14.6%</text><circle cx="470.3" cy="269.6" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><text x="470.3" y="257.6" fill="#56e0a0" font-size="11" font-weight="700" text-anchor="middle">20.8%</text><circle cx="553.6" cy="269.6" r="6" fill="#56e0a0" stroke="#0d1117" stroke-width="2"/><text x="553.6" y="291.6" fill="#56e0a0" font-size="11" font-weight="700" text-anchor="middle">20.8%</text>
+
+  <!-- Causal Control X -->
+  <g transform="translate(407.9,445.0)">
+    <line x1="-8" y1="-8" x2="8" y2="8" stroke="#ff6b81" stroke-width="3.2"/>
+    <line x1="-8" y1="8" x2="8" y2="-8" stroke="#ff6b81" stroke-width="3.2"/>
+  </g>
+  <rect x="221.9" y="391.0" width="188" height="38" rx="5" fill="#0d1117" stroke="#ff6b81"/>
+  <text x="315.9" y="407.0" fill="#ff6b81" font-size="10.5" font-weight="700" text-anchor="middle">Causal Control (2.80 bpw)</text>
+  <text x="315.9" y="421.0" fill="#e6edf3" font-size="10" text-anchor="middle">Reverse bottom-21: 0.0% · KL 13.3</text>
+
+  <!-- Legend -->
+  <rect x="92" y="132" width="232" height="58" rx="6" fill="#0d1117" fill-opacity="0.9" stroke="#30363d"/>
+  <circle cx="106" cy="147" r="5" fill="#56e0a0"/><text x="118" y="151" fill="#e6edf3" font-size="10.5">RCO Top-k — Countdown Acc (%)</text>
+  <rect x="102" y="160" width="8" height="8" fill="#7cc4ff"/><text x="118" y="168" fill="#e6edf3" font-size="10.5">RCO Top-k — Format Rate (%)</text>
+  <text x="103" y="183" fill="#ff6b81" font-size="11" font-weight="700">✕</text><text x="118" y="183" fill="#ff6b81" font-size="10.5">Reverse Control (same 2.80 bpw)</text>
+
+  <!-- Right panel -->
+  <rect x="635" y="80" width="565" height="415" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="917" y="106" fill="#e6edf3" font-size="14" font-weight="700" text-anchor="middle">B. Per-Layer 1.6-bpw RCO Sensitivity Map (~100× Spread)</text>
+  <line x1="670" y1="445.0" x2="1185" y2="445.0" stroke="#21262d" stroke-width="1"/><text x="664" y="449.0" fill="#8b949e" font-size="10.5" text-anchor="end">0</text><line x1="670" y1="371.2" x2="1185" y2="371.2" stroke="#21262d" stroke-width="1"/><text x="664" y="375.2" fill="#8b949e" font-size="10.5" text-anchor="end">3</text><line x1="670" y1="297.3" x2="1185" y2="297.3" stroke="#21262d" stroke-width="1"/><text x="664" y="301.3" fill="#8b949e" font-size="10.5" text-anchor="end">6</text><line x1="670" y1="223.5" x2="1185" y2="223.5" stroke="#21262d" stroke-width="1"/><text x="664" y="227.5" fill="#8b949e" font-size="10.5" text-anchor="end">9</text><line x1="670" y1="149.6" x2="1185" y2="149.6" stroke="#21262d" stroke-width="1"/><text x="664" y="153.6" fill="#8b949e" font-size="10.5" text-anchor="end">12</text>
+  <rect x="675.0" y="258.0" width="14" height="187.0" rx="2" fill="#ff7a90"/><text x="682.0" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L0</text><rect x="693.8" y="400.1" width="14" height="44.9" rx="2" fill="#ffcc4d"/><rect x="712.6" y="403.2" width="14" height="41.8" rx="2" fill="#ffcc4d"/><rect x="731.4" y="365.7" width="14" height="79.3" rx="2" fill="#ffcc4d"/><text x="738.4" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L3</text><rect x="750.2" y="413.1" width="14" height="31.9" rx="2" fill="#56e0a0"/><rect x="769.0" y="357.8" width="14" height="87.2" rx="2" fill="#ffcc4d"/><rect x="787.8" y="399.9" width="14" height="45.1" rx="2" fill="#ffcc4d"/><text x="794.8" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L6</text><rect x="806.6" y="382.0" width="14" height="63.0" rx="2" fill="#ffcc4d"/><rect x="825.4" y="359.1" width="14" height="85.9" rx="2" fill="#ffcc4d"/><rect x="844.2" y="248.8" width="14" height="196.2" rx="2" fill="#ff7a90"/><text x="851.2" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L9</text><rect x="863.0" y="381.2" width="14" height="63.8" rx="2" fill="#ffcc4d"/><rect x="881.8" y="313.7" width="14" height="131.3" rx="2" fill="#ff7a90"/><rect x="900.6" y="155.2" width="14" height="289.8" rx="2" fill="#ff7a90"/><text x="907.6" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L12</text><rect x="919.4" y="339.9" width="14" height="105.1" rx="2" fill="#ff7a90"/><rect x="938.2" y="372.6" width="14" height="72.4" rx="2" fill="#ffcc4d"/><rect x="957.0" y="336.6" width="14" height="108.4" rx="2" fill="#ff7a90"/><text x="964.0" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L15</text><rect x="975.8" y="402.3" width="14" height="42.7" rx="2" fill="#ffcc4d"/><rect x="994.6" y="421.9" width="14" height="23.1" rx="2" fill="#56e0a0"/><rect x="1013.4" y="261.8" width="14" height="183.2" rx="2" fill="#ff7a90"/><text x="1020.4" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L18</text><rect x="1032.2" y="426.7" width="14" height="18.3" rx="2" fill="#56e0a0"/><rect x="1051.0" y="444.0" width="14" height="1.0" rx="2" fill="#56e0a0"/><rect x="1069.8" y="420.4" width="14" height="24.6" rx="2" fill="#56e0a0"/><text x="1076.8" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L21</text><rect x="1088.6" y="435.2" width="14" height="9.8" rx="2" fill="#56e0a0"/><rect x="1107.4" y="441.2" width="14" height="3.8" rx="2" fill="#56e0a0"/><rect x="1126.2" y="442.3" width="14" height="2.7" rx="2" fill="#56e0a0"/><text x="1133.2" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L24</text><rect x="1145.0" y="441.3" width="14" height="3.7" rx="2" fill="#56e0a0"/><rect x="1163.8" y="435.5" width="14" height="9.5" rx="2" fill="#56e0a0"/><rect x="1182.6" y="426.4" width="14" height="18.6" rx="2" fill="#56e0a0"/><text x="1189.6" y="463" fill="#8b949e" font-size="10" text-anchor="middle">L27</text>
+  <text x="907.6" y="148.3" fill="#ff7a90" font-size="11" font-weight="700" text-anchor="middle">L12: 11.77</text>
+  <text x="693.0" y="250.9" fill="#ff7a90" font-size="10.5" font-weight="700" text-anchor="middle">L0: 7.60</text>
+  <rect x="978" y="138" width="198" height="42" rx="6" fill="#0d1117" stroke="#56e0a0"/>
+  <text x="1077" y="156" fill="#56e0a0" font-size="10.5" font-weight="700" text-anchor="middle">Safe 1.6-bpw Layers (L20, 23–25)</text>
+  <text x="1077" y="171" fill="#c9d1d9" font-size="10" text-anchor="middle">KL 0.041–0.154 (~100× lower!)</text>
+  <text x="927" y="484" fill="#c9d1d9" font-size="11.5" text-anchor="middle">Qwen3-1.7B Transformer Layer (0–27) · Single-Layer PTQ KL</text>
+</svg>

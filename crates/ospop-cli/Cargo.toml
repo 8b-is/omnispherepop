@@ -1,10 +1,16 @@
 [package]
 name = "ospop-cli"
+description = "Omnispherepop CLI (`ospop`): 1.58-bit ternary PTQ, 1D/2D Walsh-Hadamard, stackable .ospop.safetensors RLVR/MARL diffs, and Ablagent/DWMIP directional weight modification."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["llm", "quantization", "ternary", "safetensors", "cli"]
+categories = ["command-line-utilities", "science", "compression"]
 
 [[bin]]
 name = "ospop"

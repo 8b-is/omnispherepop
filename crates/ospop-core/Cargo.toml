@@ -1,10 +1,16 @@
 [package]
 name = "ospop-core"
+description = "Zero-unsafe Rust primitives for Omnispherepop weight programming: 1.58-bit ternary PTQ, 1D/2D Walsh-Hadamard, .ospop.safetensors deltas, Ablagent/DWMIP, and ultra-graphs."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["llm", "quantization", "ternary", "safetensors", "weight-programming"]
+categories = ["science", "algorithms", "compression"]
 
 [dependencies]
 sha2.workspace = true

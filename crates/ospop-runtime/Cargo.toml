@@ -1,10 +1,16 @@
 [package]
 name = "ospop-runtime"
+description = "Unified typed Program & Runtime::execute engine for Omnispherepop CLI, MCP, and browser weight programming."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["llm", "quantization", "ternary", "safetensors", "mcp"]
+categories = ["science", "algorithms"]
 
 [dependencies]
 ospop-core.workspace = true

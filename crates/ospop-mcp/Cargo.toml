@@ -1,10 +1,16 @@
 [package]
 name = "ospop-mcp"
+description = "Omnispherepop 12-tool stdio MCP server (`ospop-mcp`) for AI agent weight programming, 1.58-bit PTQ, trit-diff, delta stacking, and Ablagent/DWMIP."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["mcp", "llm", "agents", "quantization", "ternary"]
+categories = ["command-line-utilities", "science", "development-tools"]
 
 [[bin]]
 name = "ospop-mcp"

@@ -1,10 +1,16 @@
 [package]
 name = "ospop-academy"
+description = "Interactive 17-lesson weight-programming curriculum with real observed tensor checkpoints for Omnispherepop."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["llm", "education", "quantization", "ternary", "weight-programming"]
+categories = ["science", "algorithms"]
 
 [dependencies]
 ospop-core.workspace = true

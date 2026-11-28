@@ -350,7 +350,7 @@ pub fn run_quantize_ratchet(
         ),
     ];
 
-    let mut best_id = base_id.clone();
+    let mut best_id = base_id;
     let mut best_hyp = format!("plain 1-plane ternary (G={group_size})");
     let mut best_mse = base_mse;
     let mut kept = 0usize;
@@ -520,7 +520,7 @@ pub fn run_dwm_ratchet(
     let mut ledger = Vec::new();
 
     let alphas = [0.25_f32, 0.45, 0.60, 0.75, 0.90, 1.00, 1.15, 1.30];
-    let mut best_id = base_id.clone();
+    let mut best_id = base_id;
     let mut best_hyp = "unmodified base".to_string();
     let mut best_atten = 0.0_f64;
     let mut kept = 0usize;

@@ -9,7 +9,7 @@
 //! progressively from ONE `.ospop.safetensors` (`ospop.anyrate.pack5.v1`) artifact without
 //! re-quantizing!
 
-use crate::{hadamard, quantize, ternary::Trit, ultragraph};
+use crate::{hadamard, ternary::Trit, ultragraph};
 use serde_json::{json, Value};
 
 pub const ANYRATE_FORMAT_V1: &str = "ospop.anyrate.pack5.v1";
@@ -67,50 +67,46 @@ pub fn encode_anyrate(
         weights.to_vec()
     };
 
-    let mut residual = target.clone();
-    let mut accum = vec![0.0_f32; weights.len()];
+    let mut residual = target;
+    let mut all_trits = vec![Trit::Zero; weights.len()];
+    let num_groups = weights.len().div_ceil(group_size);
     let mut planes = Vec::with_capacity(num_planes);
 
     for _ in 0..num_planes {
-        let groups = quantize::quantize(&residual, group_size, None)?;
-        let mut all_trits = Vec::with_capacity(weights.len());
-        let mut scales = Vec::with_capacity(groups.len());
+        let mut scales = Vec::with_capacity(num_groups);
         let mut zeros = 0usize;
-        let mut offset = 0usize;
 
-        for g in &groups {
-            let g_trits = g.trits();
-            let slice = &residual[offset..offset + g_trits.len()];
-            let mut abs_sum = 0.0_f64;
+        for (slice, trit_slice) in residual
+            .chunks_mut(group_size)
+            .zip(all_trits.chunks_mut(group_size))
+        {
+            let mean_abs = slice.iter().map(|w| w.abs()).sum::<f32>() / slice.len() as f32;
+            let delta = 0.7_f32 * mean_abs;
+
+            let mut abs_sum = 0.0_f32;
             let mut nz = 0usize;
-            for (t, &w) in g_trits.iter().zip(slice) {
-                if *t == Trit::Zero {
-                    zeros += 1;
-                } else {
-                    abs_sum += f64::from(w.abs());
+            for (&w, dst) in slice.iter().zip(trit_slice.iter_mut()) {
+                let aw = w.abs();
+                if aw > delta {
+                    *dst = if w > 0.0 { Trit::Pos } else { Trit::Neg };
+                    abs_sum += aw;
                     nz += 1;
+                } else {
+                    *dst = Trit::Zero;
                 }
             }
+            zeros += slice.len() - nz;
             let scale = if nz == 0 {
                 0.0_f32
             } else {
-                (abs_sum / nz as f64) as f32
+                abs_sum / nz as f32
             };
             scales.push(scale);
-            for (i, t) in g_trits.iter().enumerate() {
-                all_trits.push(*t);
-                let qv = match t {
-                    Trit::Neg => -scale,
-                    Trit::Zero => 0.0,
-                    Trit::Pos => scale,
-                };
-                accum[offset + i] += qv;
-            }
-            offset += g_trits.len();
-        }
 
-        for i in 0..weights.len() {
-            residual[i] = target[i] - accum[i];
+            // Fused in-place residual update: `residual -= qv` (eliminates `accum` buffer!)
+            for (r, &t) in slice.iter_mut().zip(trit_slice.iter()) {
+                *r -= f32::from(t.as_i8()) * scale;
+            }
         }
 
         let trits_pack5 = ultragraph::pack5_trits(&all_trits);
@@ -152,21 +148,16 @@ pub fn decode_anyrate(encoded: &AnyRateTensor, max_planes: usize) -> Result<Vec<
         for (g_idx, chunk) in trits.chunks(encoded.group_size).enumerate() {
             let scale = plane.scales[g_idx];
             let base = g_idx * encoded.group_size;
-            for (i, t) in chunk.iter().enumerate() {
-                let qv = match t {
-                    Trit::Neg => -scale,
-                    Trit::Zero => 0.0,
-                    Trit::Pos => scale,
-                };
-                accum[base + i] += qv;
+            let acc_slice = &mut accum[base..base + chunk.len()];
+            for (a, &t) in acc_slice.iter_mut().zip(chunk) {
+                *a += f32::from(t.as_i8()) * scale;
             }
         }
     }
     if encoded.hadamard {
-        hadamard::fwht_blocks(&accum, encoded.group_size)
-    } else {
-        Ok(accum)
+        hadamard::fwht_in_place(&mut accum, encoded.group_size)?;
     }
+    Ok(accum)
 }
 
 /// Measure reconstruction quality at every prefix plane count `1..=encoded.planes.len()`.

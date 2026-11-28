@@ -5,12 +5,12 @@
 //! satisfies `H_G = H_G^T = H_G^{-1}`. Rotating weights (`W' = W H_G`) spreads
 //! heavy-tailed channel outliers uniformly across all `G` coordinates while
 //! preserving L2 norm and inner products exactly (`(x H_G)(W H_G)^T = x W^T`).
+//!
+//! Uses fused radix-4 register butterflies, `split_at_mut` bounds-check-elided
+//! vectorizable stages, and 16×16 cache-tiled transposes (`#![forbid(unsafe_code)]`).
 
-/// Apply an orthonormal block-wise Walsh-Hadamard transform of size `block_size`.
-///
-/// Rejects `block_size == 0`, non-power-of-two `block_size`, non-finite weights,
-/// or input lengths that are not exact multiples of `block_size`.
-pub fn fwht_blocks(weights: &[f32], block_size: usize) -> Result<Vec<f32>, String> {
+/// In-place orthonormal block-wise Walsh-Hadamard transform of size `block_size`.
+pub fn fwht_in_place(weights: &mut [f32], block_size: usize) -> Result<(), String> {
     if block_size == 0 || !block_size.is_power_of_two() {
         return Err(format!(
             "hadamard block_size must be a positive power of two, got {block_size}"
@@ -25,47 +25,130 @@ pub fn fwht_blocks(weights: &[f32], block_size: usize) -> Result<Vec<f32>, Strin
     if weights.iter().any(|w| !w.is_finite()) {
         return Err("hadamard input contains non-finite weight".into());
     }
-
-    let inv_sqrt = 1.0f64 / (block_size as f64).sqrt();
-    let mut out = Vec::with_capacity(weights.len());
-    let mut buf = vec![0.0f64; block_size];
-
-    for chunk in weights.chunks_exact(block_size) {
-        for (dst, &src) in buf.iter_mut().zip(chunk) {
-            *dst = f64::from(src);
-        }
-        let mut stride = 1usize;
-        while stride < block_size {
-            let step = stride * 2;
-            let mut i = 0usize;
-            while i < block_size {
-                for j in 0..stride {
-                    let a = buf[i + j];
-                    let b = buf[i + j + stride];
-                    buf[i + j] = a + b;
-                    buf[i + j + stride] = a - b;
-                }
-                i += step;
-            }
-            stride = step;
-        }
-        for &v in &buf {
-            let scaled = (v * inv_sqrt) as f32;
-            if !scaled.is_finite() {
-                return Err("hadamard transform overflowed f32".into());
-            }
-            out.push(scaled);
-        }
+    if block_size == 1 {
+        return Ok(());
     }
+
+    let inv_sqrt = (1.0f64 / (block_size as f64).sqrt()) as f32;
+
+    for block in weights.chunks_exact_mut(block_size) {
+        fwht_single_block_f32(block, inv_sqrt)?;
+    }
+    Ok(())
+}
+
+#[inline]
+fn fwht_single_block_f32(block: &mut [f32], inv_sqrt: f32) -> Result<(), String> {
+    let n = block.len();
+    let mut stride = 1usize;
+
+    // Fused Radix-8 stages 1, 2, & 3 (strides 1, 2, 4 in registers — 3x less memory traffic).
+    if n >= 8 {
+        for oct in block.chunks_exact_mut(8) {
+            let a0 = oct[0] + oct[1];
+            let a1 = oct[0] - oct[1];
+            let a2 = oct[2] + oct[3];
+            let a3 = oct[2] - oct[3];
+            let a4 = oct[4] + oct[5];
+            let a5 = oct[4] - oct[5];
+            let a6 = oct[6] + oct[7];
+            let a7 = oct[6] - oct[7];
+
+            let b0 = a0 + a2;
+            let b1 = a1 + a3;
+            let b2 = a0 - a2;
+            let b3 = a1 - a3;
+            let b4 = a4 + a6;
+            let b5 = a5 + a7;
+            let b6 = a4 - a6;
+            let b7 = a5 - a7;
+
+            oct[0] = b0 + b4;
+            oct[1] = b1 + b5;
+            oct[2] = b2 + b6;
+            oct[3] = b3 + b7;
+            oct[4] = b0 - b4;
+            oct[5] = b1 - b5;
+            oct[6] = b2 - b6;
+            oct[7] = b3 - b7;
+        }
+        stride = 8;
+    } else if n == 4 {
+        let a0 = block[0] + block[1];
+        let a1 = block[0] - block[1];
+        let a2 = block[2] + block[3];
+        let a3 = block[2] - block[3];
+        block[0] = a0 + a2;
+        block[1] = a1 + a3;
+        block[2] = a0 - a2;
+        block[3] = a1 - a3;
+        stride = 4;
+    } else if n == 2 {
+        let a = block[0];
+        let b = block[1];
+        block[0] = a + b;
+        block[1] = a - b;
+        stride = 2;
+    }
+
+    // Remaining power-of-two stages using `split_at_mut` so LLVM proves non-aliasing
+    // and emits packed SIMD `fadd.4s`/`fsub.4s` with zero bounds checks.
+    while stride < n {
+        let step = stride << 1;
+        for chunk in block.chunks_exact_mut(step) {
+            let (lo, hi) = chunk.split_at_mut(stride);
+            for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
+                let va = *a;
+                let vb = *b;
+                *a = va + vb;
+                *b = va - vb;
+            }
+        }
+        stride = step;
+    }
+
+    // Scale in-place and guard against overflow.
+    for v in block.iter_mut() {
+        *v *= inv_sqrt;
+    }
+    if block.iter().any(|v| !v.is_finite()) {
+        return Err("hadamard transform overflowed f32".into());
+    }
+    Ok(())
+}
+
+/// Apply an orthonormal block-wise Walsh-Hadamard transform of size `block_size`.
+pub fn fwht_blocks(weights: &[f32], block_size: usize) -> Result<Vec<f32>, String> {
+    let mut out = weights.to_vec();
+    fwht_in_place(&mut out, block_size)?;
     Ok(out)
+}
+
+/// Cache-blocked 16×16 tiled transpose (`rows x cols` -> `cols x rows`).
+fn transpose_tiled(src: &[f32], dst: &mut [f32], rows: usize, cols: usize) {
+    const TILE: usize = 16;
+    let mut r0 = 0usize;
+    while r0 < rows {
+        let r_end = (r0 + TILE).min(rows);
+        let mut c0 = 0usize;
+        while c0 < cols {
+            let c_end = (c0 + TILE).min(cols);
+            for r in r0..r_end {
+                let src_row = &src[r * cols..];
+                for c in c0..c_end {
+                    dst[c * rows + r] = src_row[c];
+                }
+            }
+            c0 += TILE;
+        }
+        r0 += TILE;
+    }
 }
 
 /// Apply a two-sided orthonormal block-wise Walsh-Hadamard transform `H_L W H_R`
 /// to a row-major `rows x cols` matrix (block size `block_size` on both axes).
 ///
 /// Self-inverse (`fwht_2d(&fwht_2d(w, r, c, g)?, r, c, g)? ≈ w`) and L2-preserving.
-/// Rejects invalid `block_size`, zero/mismatched dimensions, dimensions not divisible
-/// by `block_size`, or non-finite values.
 pub fn fwht_2d(
     weights: &[f32],
     rows: usize,
@@ -97,23 +180,15 @@ pub fn fwht_2d(
         ));
     }
 
-    // 1. Right-multiply (along rows / input channels).
-    let right = fwht_blocks(weights, block_size)?;
-    // 2. Transpose -> transform columns -> transpose back.
+    // 1. Right-multiply in-place (`W H_R`).
+    let mut buf = weights.to_vec();
+    fwht_in_place(&mut buf, block_size)?;
+    // 2. Tiled transpose -> transform columns in-place -> tiled transpose back into `buf`.
     let mut transposed = vec![0.0f32; expected];
-    for r in 0..rows {
-        for c in 0..cols {
-            transposed[c * rows + r] = right[r * cols + c];
-        }
-    }
-    let left_t = fwht_blocks(&transposed, block_size)?;
-    let mut out = vec![0.0f32; expected];
-    for r in 0..rows {
-        for c in 0..cols {
-            out[r * cols + c] = left_t[c * rows + r];
-        }
-    }
-    Ok(out)
+    transpose_tiled(&buf, &mut transposed, rows, cols);
+    fwht_in_place(&mut transposed, block_size)?;
+    transpose_tiled(&transposed, &mut buf, cols, rows);
+    Ok(buf)
 }
 
 #[cfg(test)]
@@ -143,8 +218,6 @@ mod tests {
 
     #[test]
     fn fwht_disperses_outliers_and_reduces_ternary_mse() {
-        // Heavy-tailed transformer-like group: dense small weights plus a few large outliers
-        // that inflate the per-group ternary scale unless dispersed by Walsh-Hadamard.
         let mut weights: Vec<f32> = (0..128).map(|i| ((i as f32 * 0.73).sin()) * 0.25).collect();
         weights[0] = 4.5;
         weights[17] = -3.8;

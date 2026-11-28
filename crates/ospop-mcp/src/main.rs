@@ -250,7 +250,7 @@ fn serve() -> Result<(), String> {
     // Sessions start with the bundled demo snapshot so the first tool call works;
     // model-file IO is a separate adapter (see docs/ARCHITECTURE.md).
     let mut rt = Runtime::new();
-    rt.load_demo().map_err(|e| e.to_string())?;
+    rt.load_demo()?;
     for line in stdin.lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {

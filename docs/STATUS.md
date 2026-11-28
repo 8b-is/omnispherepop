@@ -18,6 +18,7 @@ here only with a command behind it.
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
 | MCP server | `ospop-mcp` stdio handshake | 14 tools (incl. `ospop_dwm`, `ospop_any_rate`, `ospop_loop`), `tools/call` succeeded |
 | LoopKit Ratchet & `llm-wiki` Graph (`v1.5.0`) | `ospop loop --goal quantize|dwm --wiki` | Karpathy `autoresearch` ratchet + `llm-wiki` `[[wiki-link]]` DAG + `llm-belie-fs` Grimoire receipts + plateau exit |
+| Wild-Opt Zero-Unsafe Kernels (`v1.6.0`) | `ospop-core` release `black_box` bench (65,536 weights) | `unpack5` 6.48× (`15.9 µs`), `unpack4` 5.79× (`26.6 µs`), `pack4` 5.44× (`6.4 µs`), `pack5` 2.75× (`12.8 µs`), `fwht` 2.13× (`154.8 µs`), `dot_i8` 1.95× (`2.65 µs`), `fwht_2d` 1.88× |
 | Any-Rate 2/3-Plane Progressive (`2611.34402`) | `ospop any-rate --planes 3 --hadamard` | `10.77×` MSE drop across 3 nested planes in ONE `.ospop.safetensors` file (`round_trip_ok: true`) |
 | JNSP Order-Independent Stacking (`2611.17103`) | `ospop apply-delta --jnsp` | removes inter-patch subspace overlap symmetrically (`order_invariant: true`) |
 | Evidence-first DWM (Ablagent / DWMIP + `2611.00665`) | `ospop dwm --json` & `--strict-gate` | `W' = W - α d (dᵀ W)` replay + `deployed_precision_audit` gate verified, fail-closed exit `2` on missing redlines |

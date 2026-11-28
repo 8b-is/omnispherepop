@@ -23,8 +23,22 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   border-bottom: 1px solid #1d232b; position: sticky; top: 0;
   background: rgba(11, 13, 16, 0.92); backdrop-filter: blur(6px);
 }
-.mark { font-weight: 700; letter-spacing: -0.02em; text-decoration: none; color: var(--ink); }
-.masthead nav { display: flex; gap: 1rem; font-size: 0.9rem; }
+.mark { display: inline-flex; align-items: center; gap: 0.55rem; font-weight: 700; letter-spacing: -0.02em; text-decoration: none; color: var(--ink); }
+.masthead nav { display: flex; gap: 1rem; font-size: 0.88rem; align-items: center; flex-wrap: wrap; }
+.star-pill { background: #18222d; border: 1px solid #2b3c4d; color: var(--pos); padding: 0.3rem 0.7rem; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 0.82rem; }
+.star-pill:hover { border-color: var(--pos); }
+.badge-row { display: flex; gap: 0.45rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+.card { background: #0e1217; border: 1px solid #1d232b; border-radius: 12px; padding: 1.1rem 1.2rem; }
+.card h3 { margin: 0.2rem 0 0.5rem; font-size: 1.05rem; }
+.card p { margin: 0; color: #b8c4d0; font-size: 0.92rem; }
+.card-tag { text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.72rem; color: var(--accent); margin: 0 0 0.35rem !important; font-weight: 600; }
+.metric-num { font-size: 1.75rem !important; font-weight: 700; color: var(--pos) !important; font-variant-numeric: tabular-nums; margin-bottom: 0.3rem !important; }
+.metric-num .dim { font-size: 0.9rem; font-weight: 500; }
+.link-list { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.55rem; font-size: 0.92rem; }
+.link-list a { text-decoration: none; }
+.link-list a:hover { text-decoration: underline; }
 main { max-width: 1080px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 3rem) 4rem; }
 .hero { padding: clamp(2.5rem, 8vw, 6rem) 0 2rem; }
 .kicker { text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.72rem; color: var(--accent); margin: 0; }

@@ -3,32 +3,79 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Omnispherepop — program real neural weights</title>
-<meta name="description" content="Ternary quantization, ultra-graphs, and reversible weight diffs in your terminal, your browser, or from your agent." />
+<title>Omnispherepop (ospop) — Weight Programming for Humans &amp; Agents</title>
+<meta name="description" content="1.58-bit ternary PTQ, 1D/2D Walsh-Hadamard, portable .ospop.safetensors RLVR/MARL patch stacking, Ablagent/DWMIP directional weight modification, and 12 MCP tools in zero-unsafe Rust." />
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
 <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
 <header class="masthead">
-  <a class="mark" href="/">omnispherepop</a>
-  <nav><a href="#sandbox">Sandbox</a><a href="#academy">Academy</a><a href="#install">Install</a><a href="#compare">Why</a></nav>
+  <a class="mark" href="./">
+    <img src="assets/logo.svg" alt="" width="28" height="28" />
+    <span>omnispherepop</span>
+  </a>
+  <nav>
+    <a href="#sandbox">Sandbox</a>
+    <a href="#layers">Harness·Loop·Graph</a>
+    <a href="#benchmarks">Benchmarks</a>
+    <a href="#notebooks">Notebooks</a>
+    <a href="#academy">Academy</a>
+    <a href="#install">Install</a>
+    <a class="star-pill" href="https://github.com/8b-is/omnispherepop" target="_blank" rel="noopener">★ Star on GitHub</a>
+  </nav>
 </header>
 
 <main>
 <section class="hero">
-  <p class="kicker">Weight programming for humans and agents</p>
-  <h1>Turn a weight matrix into three symbols.<br /><span class="dim">Keep the behaviour. Lose the bytes.</span></h1>
+  <div class="badge-row">
+    <img src="https://img.shields.io/github/stars/8b-is/omnispherepop?style=flat-square&amp;logo=github&amp;color=56e0a0" alt="GitHub stars" />
+    <img src="https://img.shields.io/badge/rust-zero--unsafe%20core-7cc4ff?style=flat-square" alt="Zero-unsafe Rust" />
+    <img src="https://img.shields.io/badge/precision-1.58--bit%20(5--trit)-56e0a0?style=flat-square" alt="1.58-bit ternary" />
+    <img src="https://img.shields.io/badge/DWM-Ablagent%20DWMIP-ff7a90?style=flat-square" alt="Ablagent DWMIP" />
+    <img src="https://img.shields.io/badge/MCP-12%20tools-7cc4ff?style=flat-square" alt="12 MCP tools" />
+  </div>
+  <p class="kicker">Weight programming for humans &amp; agents</p>
+  <h1>Treat neural weights like source code.<br /><span class="dim">Quantize, diff, steer, and stack in 1.58 bits.</span></h1>
   <p class="lede">
-    Omnispherepop treats weights as a program: quantize to <code>{-1, 0, +1}</code>,
-    diff two snapshots with a reversible receipt, prune across ultra-edges, and let an
-    agent drive the same operations over MCP.
+    Omnispherepop (<code>ospop</code>) is a zero-unsafe Rust runtime, CLI, 12-tool MCP server, and interactive academy for
+    <strong>1.58-bit ternary PTQ</strong>, <strong>1D/2D Walsh-Hadamard pre-rotation</strong>,
+    portable <strong><code>.ospop.safetensors</code> skill-patch stacking</strong>, and
+    <strong>evidence-first Ablagent / DWMIP directional weight modification</strong>.
   </p>
-  <div class="cta"><a class="btn" href="#sandbox">Run the sandbox</a><a class="btn ghost" href="#install">cargo install</a></div>
+  <div class="cta">
+    <a class="btn" href="#install">One-line install</a>
+    <a class="btn ghost" href="#sandbox">Live browser sandbox</a>
+    <a class="btn ghost" href="https://huggingface.co/datasets/eightb/omnispherepop-benchmarks" target="_blank" rel="noopener">HF Benchmarks &amp; Patches</a>
+    <a class="btn ghost" href="https://github.com/8b-is/omnispherepop" target="_blank" rel="noopener">GitHub Repo</a>
+  </div>
   <pre id="hero-trits" class="trits" aria-hidden="true"></pre>
+</section>
+
+<section id="layers" class="panel">
+  <h2>Built on Harness → Loop → Graph</h2>
+  <p class="muted">Reliable weight engineering isn't a better prompt — it's environment, verifiable evidence, and composable flow.</p>
+  <div class="grid-3">
+    <article class="card">
+      <p class="card-tag">01 · Harness</p>
+      <h3>Environment &amp; Walls</h3>
+      <p>One <code>Program</code> enum across CLI, 12-tool <code>ospop-mcp</code>, and browser. <code>#![forbid(unsafe_code)]</code> core, content-addressed snapshots, and fail-closed contracts.</p>
+    </article>
+    <article class="card">
+      <p class="card-tag">02 · Loop</p>
+      <h3>Evidence, Not Vibes</h3>
+      <p>Every quantize, trit-diff, and Ablagent <code>ospop dwm</code> edit emits measured MSE, sparsity, energy retention, independent replay checks, and fail-closed policy gates.</p>
+    </article>
+    <article class="card">
+      <p class="card-tag">03 · Graph</p>
+      <h3>Composable 1.58b Patches</h3>
+      <p>Ultra-edges map tensor dependencies. Orthogonal 1.58-bit <code>.ospop.safetensors</code> skill patches (Math RLVR, s³ MARL, DWM) stack onto one base with 88.4% less storage.</p>
+    </article>
+  </div>
 </section>
 
 <section id="sandbox" class="panel">
   <h2>Live ternary sandbox</h2>
-  <p class="muted">Real quantization of a 512-value tensor, computed in your browser with the same rule as the Rust kernel.</p>
+  <p class="muted">Real quantization of a 512-value tensor, computed in your browser with bit-exact parity to the Rust <code>ospop-core</code> kernel (verified by CI).</p>
   <div class="controls">
     <label>threshold Δ <input id="threshold" type="range" min="0" max="1.5" step="0.01" value="0.7" /><span class="readout" id="threshold-readout">auto</span></label>
     <label>group size
@@ -45,31 +92,90 @@
   <div class="hist" id="histogram" role="img" aria-label="Per-group sparsity histogram"></div>
 </section>
 
+<section id="benchmarks" class="panel">
+  <h2>Measured on real checkpoints (Colab Tesla T4)</h2>
+  <p class="muted">Every number below comes from reproducible T4 runs verified against the Rust <code>ospop</code> CLI (<a href="https://github.com/8b-is/omnispherepop/blob/main/docs/BENCHMARKS.md">full benchmark ledger</a>).</p>
+  <div class="grid-3">
+    <article class="card metric">
+      <p class="metric-num">25.0% <span class="dim">vs 20.8%</span></p>
+      <h3>1.58b Math RLVR Diff</h3>
+      <p><code>Base + ospop(ΔW)</code> beats dense FP16 Dr. GRPO on 48 held-out Countdown tasks (100% format, <strong>−88.4% vs FP16</strong>).</p>
+    </article>
+    <article class="card metric">
+      <p class="metric-num">100.0% <span class="dim">N=4 &amp; N=6</span></p>
+      <h3>s³ Cooperative MARL Diff</h3>
+      <p>Trained only at <code>N=2</code> on <code>HuggingFaceSwarms/s3-maze</code>; 1.58b MARL diff beats FP16 MARL (<code>95.8% → 100.0%</code>, <code>5.2</code> steps).</p>
+    </article>
+    <article class="card metric">
+      <p class="metric-num">4.0× <span class="dim">lower KL</span></p>
+      <h3>SmoothQuant + Hadamard</h3>
+      <p><code>SQ(α=0.5) + had1</code> slashes full <code>28/28</code> zero-shot 1.6-bpw PTQ KL from <code>11.76 → 2.94</code>; Math &amp; MARL patches are orthogonal (<code>|cos| &lt; 0.0004</code>).</p>
+    </article>
+  </div>
+</section>
+
+<section id="notebooks" class="panel">
+  <h2>Notebooks &amp; Educational Articles</h2>
+  <p class="muted">Run hands-on Colab notebooks or read the deep-dive engineering guides.</p>
+  <div class="grid-2">
+    <div class="card">
+      <p class="card-tag">Colab / Jupyter Notebooks</p>
+      <ul class="link-list">
+        <li><a href="https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/01_weight_programming_158bit_ptq.ipynb" target="_blank" rel="noopener">01 · 1.58-Bit Ternary PTQ &amp; Walsh-Hadamard Parity ↗</a></li>
+        <li><a href="https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/02_rlvr_trit_diff_and_dual_skill_stacking.ipynb" target="_blank" rel="noopener">02 · RLVR vs s³-MARL Trit-Diff &amp; Multi-Skill Stacking ↗</a></li>
+        <li><a href="https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/03_dwm_abliteration_evidence_first.ipynb" target="_blank" rel="noopener">03 · Ablagent / DWMIP Evidence-First Weight Surgery ↗</a></li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="card-tag">Educational Articles</p>
+      <ul class="link-list">
+        <li><a href="https://github.com/8b-is/omnispherepop/blob/main/docs/articles/01-llm-training-and-weight-programming.md">01 · ELI5 → SOTA: LLM Training &amp; Weight Programming</a></li>
+        <li><a href="https://github.com/8b-is/omnispherepop/blob/main/docs/articles/02-harness-loop-graph-for-weight-engineering.md">02 · Harness, Loop, Graph for Weight Engineering</a></li>
+        <li><a href="https://github.com/8b-is/omnispherepop/blob/main/docs/articles/03-directional-weight-modification-dwmip.md">03 · Evidence-First DWM (Ablagent / DWMIP) + 1.58b Patches</a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <section id="academy" class="panel">
-  <h2>Academy</h2>
-  <p class="muted">Every lesson runs a lab against real weights and verifies an observed checkpoint — never a quiz.</p>
+  <h2>Interactive Academy</h2>
+  <p class="muted">17 hands-on labs across 5 tracks. Each lesson runs against real weights and verifies an observed checkpoint — never a multiple-choice quiz.</p>
   <ul id="lesson-list" class="lessons"></ul>
 </section>
 
 <section id="install" class="panel">
-  <h2>Install</h2>
-  <pre class="install">cargo install --git https://github.com/omnispherepop/omnispherepop --bin ospop</pre>
-  <p class="muted">Release binaries for Windows, macOS, and Linux are published with tagged releases; source install needs Rust 1.78+.</p>
-  <pre class="install">ospop quantize --tensor layer.weight --group-size 128
-ospop lens --view ternary --eli5
+  <h2>Install &amp; Quickstart</h2>
+  <p class="muted">Zero accounts, zero telemetry. Pick your preferred installer:</p>
+  <pre class="install"># One-liner (macOS &amp; Linux — prebuilt release or cargo fallback)
+curl -fsSL https://raw.githubusercontent.com/8b-is/omnispherepop/main/scripts/install.sh | sh
+
+# Cargo (Rust 1.78+)
+cargo install --git https://github.com/8b-is/omnispherepop --bin ospop --bin ospop-mcp
+
+# Homebrew (formula included in packaging/homebrew/ospop.rb)
+brew install --formula https://raw.githubusercontent.com/8b-is/omnispherepop/main/packaging/homebrew/ospop.rb
+
+# Agent Skill (Claude Code, OpenCode, Codex, Cursor)
+npx skills add 8b-is/omnispherepop</pre>
+  <pre class="install"># 30-second tour
+ospop inspect
+ospop quantize --tensor layer.weight --group-size 128 --hadamard --eli5
+ospop dwm --tensor layer.weight --alpha 0.6 --out dwm.ospop.safetensors --eli5
+ospop apply-delta --tensor layer.weight --patch dwm.ospop.safetensors
 ospop learn wp.ternary</pre>
 </section>
 
 <section id="compare" class="panel">
   <h2>Opaque tensor soup vs. weight programming</h2>
   <table class="compare">
-    <thead><tr><th></th><th>Tensor soup</th><th>Omnispherepop</th></tr></thead>
+    <thead><tr><th></th><th>Tensor soup</th><th>Omnispherepop (<code>ospop</code>)</th></tr></thead>
     <tbody>
-      <tr><td>Weight format</td><td>opaque blob</td><td>addressable tensors, 2-bit trits</td></tr>
-      <tr><td>Change tracking</td><td>copy the file</td><td>reversible patch bound to a snapshot id</td></tr>
-      <tr><td>Structure</td><td>none</td><td>ultra-edges from vertex sets to vertex sets</td></tr>
-      <tr><td>Teaching</td><td>slides</td><td>17 labs with observed checkpoints</td></tr>
-      <tr><td>Automation</td><td>bespoke scripts</td><td>MCP tools over the same runtime</td></tr>
+      <tr><td>Weight format</td><td>opaque multi-GB FP16 blob</td><td>addressable 1.58-bit 5-trit tensors (<strong>−88.4% vs FP16</strong>)</td></tr>
+      <tr><td>Outlier resilience</td><td>naive PTQ collapses</td><td>orthonormal 1D/2D Walsh-Hadamard + SmoothQuant fusion</td></tr>
+      <tr><td>Fine-tuning &amp; RLVR</td><td>ship a whole new checkpoint</td><td>stackable <code>.ospop.safetensors</code> patches with receipts</td></tr>
+      <tr><td>Directional surgery</td><td>ad-hoc abliteration scripts</td><td>Ablagent / DWMIP rank-1 projection + fail-closed gate</td></tr>
+      <tr><td>Automation</td><td>bespoke glue scripts</td><td>12-tool <code>ospop-mcp</code> server + <code>npx skills</code></td></tr>
+      <tr><td>Teaching</td><td>static slides</td><td>17 observed-checkpoint labs + 3 runnable Colab notebooks</td></tr>
     </tbody>
   </table>
 </section>
@@ -78,8 +184,9 @@ ospop learn wp.ternary</pre>
 <footer>
   <p>Omnispherepop — built with
     <a href="https://8b.is">8b.is</a> and
-    <a href="https://github.com/standardgalactic">Standard Galactic</a></p>
-  <p class="muted">MIT OR Apache-2.0 · no accounts, no telemetry</p>
+    <a href="https://github.com/standardgalactic">Standard Galactic</a> ·
+    DWMIP protocol inspired by <a href="https://github.com/Blackfrost-AI/Ablagent">Ablagent</a> (Apache-2.0)</p>
+  <p class="muted">MIT OR Apache-2.0 · no accounts, no telemetry · <a href="https://codeberg.org/8b-is/omnispherepop">Codeberg</a> · <a href="https://github.com/8b-is/omnispherepop">GitHub</a></p>
 </footer>
 <script type="module" src="assets/app.js"></script>
 </body>

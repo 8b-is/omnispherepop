@@ -16,7 +16,9 @@ here only with a command behind it.
 | real checkpoint numbers | `ospop --file examples/tiny-gpt2.safetensors --json quantize --group-size 32` | 3072 values, 768 B vs 12288 B, sparsity 0.425, mse 7.32e-05 (rmse 0.0086) |
 | ultra-graph submodule | `cargo test -p ospop-core` | zerocpu pack5/qdelta/dot paths pass, incl. scalar cross-check |
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
-| MCP server | `ospop-mcp` stdio handshake | 11 tools, `tools/call` succeeded |
+| MCP server | `ospop-mcp` stdio handshake | 12 tools (incl. `ospop_dwm`), `tools/call` succeeded |
+| Evidence-first DWM (Ablagent / DWMIP) | `ospop dwm --json` & `--strict-gate` | `W' = W - α d (dᵀ W)` replay verified (`replay_ok: true`), fail-closed exit `2` on missing external redline, 1.58b patch export |
+| One-liner / Homebrew / `npx skills` | `sh -n scripts/install.sh`, `packaging/homebrew/ospop.rb`, `skills/omnispherepop/SKILL.md` | syntax & manifest validated |
 | Walsh-Hadamard PTQ (1D & 2D) | `ospop quantize --hadamard --json` & `--hadamard-2d` | `hadamard_orthogonal_ok: true` for both `1d` (`W H`) and `2d` (`H_L W H_R`), verified on Qwen2.5-1.5B |
 | RLVR trit-diff & 1.58b patch | `ospop trit-diff --json` | measures `flip_rate`, `sign_flips`, 1.58b `delta_packed5_bytes`, and `delta_energy_retained` |
 | Portable `.ospop.safetensors` delta | `ospop pack-delta` & `ospop apply-delta` | `15,478 B` vs `262,144 B` f32 (`94.1%` smaller, `81.8%` energy retained, `round_trip_ok: true`) |

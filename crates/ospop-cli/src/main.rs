@@ -6,7 +6,7 @@
 
 use clap::{Parser, Subcommand};
 use ospop_core::snapshot::Snapshot;
-use ospop_runtime::{LensView, Program, Runtime, Scheme, Threshold};
+use ospop_runtime::{DwmAxis, LensView, Program, Runtime, Scheme, Threshold};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -94,6 +94,32 @@ enum Command {
         /// One or more `.ospop.safetensors` delta files to stack in order.
         #[arg(long = "patch", required = true, value_name = "PATH")]
         patches: Vec<PathBuf>,
+    },
+    /// Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection)
+    /// with replay verification, fail-closed policy gate, and optional 1.58b patch export.
+    Dwm {
+        #[arg(long, default_value = "layer.weight")]
+        tensor: String,
+        /// Optional row count for reshaping flat tensor to `[rows, cols]`.
+        #[arg(long)]
+        rows: Option<usize>,
+        /// Projection strength in `[0.0, 2.0]` (`1.0` removes 100% along the bound direction).
+        #[arg(long, default_value_t = 0.5)]
+        alpha: f32,
+        /// Projection axis: `output` (`W - α d (dᵀ W)`) or `input` (`W - α (W d) dᵀ`).
+        #[arg(long, default_value = "output")]
+        axis: String,
+        /// Optional comma-separated direction floats (omit for deterministic dominant axis).
+        #[arg(long)]
+        direction: Option<String>,
+        #[arg(long, default_value_t = 128)]
+        group_size: usize,
+        /// Enforce Ablagent's fail-closed release gate (exits 2 without external redline eval).
+        #[arg(long)]
+        strict_gate: bool,
+        /// Optional output path (e.g. `dwm.ospop.safetensors`) to write the 1.58b DWM patch.
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
     },
     /// Render one tensor through a view.
     Lens {
@@ -273,6 +299,50 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             );
             if let Some(p) = value.get("written_path").and_then(|v| v.as_str()) {
                 let _ = writeln!(out, "wrote {p}");
+            }
+        }
+        "dwm" => {
+            let shape = value["shape"]
+                .as_array()
+                .map(|a| {
+                    format!(
+                        "[{}x{}]",
+                        a.first().and_then(|v| v.as_u64()).unwrap_or(0),
+                        a.get(1).and_then(|v| v.as_u64()).unwrap_or(0)
+                    )
+                })
+                .unwrap_or_else(|| "[?]".into());
+            let _ = writeln!(
+                out,
+                "dwm {} {} ({}, alpha={:.2}, dir={}): attenuation {:.1}% (1.58b patch {:.1}%)  rel_frob {:.3}  replay_ok={}",
+                value["tensor"].as_str().unwrap_or("?"),
+                shape,
+                value["algorithm_id"].as_str().unwrap_or("?"),
+                value["alpha"].as_f64().unwrap_or(0.0),
+                value["direction_source"].as_str().unwrap_or("?"),
+                value["directional_attenuation"].as_f64().unwrap_or(0.0) * 100.0,
+                value["post_158b_attenuation"].as_f64().unwrap_or(0.0) * 100.0,
+                value["rel_frobenius_delta"].as_f64().unwrap_or(0.0),
+                value["replay_ok"]
+            );
+            let _ = writeln!(
+                out,
+                "gate={}  authorization={}  trit_flip={:.3}% (sign_flips={})  1.58b_patch={} B  round_trip={}",
+                value["decision"]["status"].as_str().unwrap_or("?"),
+                value["decision"]["authorization"].as_str().unwrap_or("?"),
+                value["trit_flip_rate"].as_f64().unwrap_or(0.0) * 100.0,
+                value["trit_sign_flips"].as_u64().unwrap_or(0),
+                value["delta_artifact_bytes"].as_u64().unwrap_or(0),
+                value["delta_round_trip_ok"]
+            );
+            if let Some(p) = value.get("written_path").and_then(|v| v.as_str()) {
+                let _ = writeln!(out, "wrote {p}");
+            }
+            if eli5 {
+                let _ = writeln!(
+                    out,
+                    "\nELI5: DWM finds one specific direction inside a weight matrix and turns that single knob down (W' = W - α d dᵀ W) with a verifiable receipt and fail-closed gate."
+                );
             }
         }
         "apply_delta" => {
@@ -507,6 +577,65 @@ fn run() -> Result<(), String> {
                 );
             } else {
                 print_human(&value, cli.eli5)?;
+            }
+            return Ok(());
+        }
+        Command::Dwm {
+            tensor,
+            rows,
+            alpha,
+            axis,
+            direction,
+            group_size,
+            strict_gate,
+            out,
+        } => {
+            let axis = DwmAxis::parse(&axis)?;
+            let dir_vec = match direction {
+                Some(raw) => {
+                    let mut v = Vec::new();
+                    for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        let f: f32 = part
+                            .parse()
+                            .map_err(|e| format!("bad direction float '{part}': {e}"))?;
+                        v.push(f);
+                    }
+                    Some(v)
+                }
+                None => None,
+            };
+            let mut value = rt.execute(&Program::Dwm {
+                tensor: tensor.clone(),
+                rows,
+                alpha,
+                axis,
+                direction: dir_vec.clone(),
+                group_size,
+                strict_release_gate: strict_gate,
+            })?;
+            if let Some(out_path) = out {
+                let bytes = rt.dwm_pack_delta_bytes(
+                    &tensor,
+                    rows,
+                    alpha,
+                    axis,
+                    dir_vec.as_deref(),
+                    group_size,
+                )?;
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("{}: {e}", out_path.display()))?;
+                value["written_path"] = serde_json::json!(out_path.display().to_string());
+            }
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                print_human(&value, cli.eli5)?;
+            }
+            if strict_gate && value["decision"]["status"].as_str() == Some("blocked") {
+                return Err("dwm policy gate blocked (fail-closed: missing external redline holdout evidence)".into());
             }
             return Ok(());
         }

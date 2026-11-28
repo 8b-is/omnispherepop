@@ -1,70 +1,32 @@
-# Omnispherepop
+# Omnispherepop (`ospop`)
 
-> Weight programming for humans and agents: ternary quantization, ultra-graphs,
-> reversible weight diffs, and an academy that teaches by making you move real
-> weights. Rust core, thin adapters, zero accounts, zero telemetry.
+> Weight programming for humans and agents: 1.58-bit ternary PTQ, 1D/2D Walsh-Hadamard
+> pre-rotation, portable `.ospop.safetensors` delta stacking, Ablagent / DWMIP
+> evidence-first directional weight modification, ultra-graphs, reversible diffs,
+> and an academy that teaches by making you move real weights.
+> Zero-unsafe Rust core, thin adapters, zero accounts, zero telemetry.
 
 Omnispherepop is built with 8b.is (https://8b.is) and Standard Galactic
 (https://github.com/standardgalactic), and licensed MIT OR Apache-2.0.
 
-## What this file is
+## Start here (Harness Map)
 
-`llms.txt` is a compact map for language models and coding agents: what the project
-is, where the truth lives, and what the current capabilities actually are. It is
-generated from the same facts as the README, and `docs/STATUS.md` is the authority
-when they disagree.
+- [README.md](https://github.com/8b-is/omnispherepop/blob/main/README.md): overview, one-liner/Homebrew/npx-skills install, quickstart
+- [AGENTS.md](https://github.com/8b-is/omnispherepop/blob/main/AGENTS.md): hard engineering rules for coding agents
+- [CONTRIBUTING.md](https://github.com/8b-is/omnispherepop/blob/main/CONTRIBUTING.md): Harness → Loop → Graph contribution guide & DCO
+- [docs/STATUS.md](https://github.com/8b-is/omnispherepop/blob/main/docs/STATUS.md): what is verified vs open
+- [docs/BENCHMARKS.md](https://github.com/8b-is/omnispherepop/blob/main/docs/BENCHMARKS.md): real Colab T4 Qwen benchmarks & Rust CLI verification
+- [docs/ARCHITECTURE.md](https://github.com/8b-is/omnispherepop/blob/main/docs/ARCHITECTURE.md): invariants, module seams, one `Program` enum
+- [docs/articles/](https://github.com/8b-is/omnispherepop/tree/main/docs/articles): LLM training, weight-programming, Harness/Loop/Graph, DWMIP
+- [notebooks/](https://github.com/8b-is/omnispherepop/tree/main/notebooks): 3 runnable Colab/Jupyter notebooks
+- [skills/omnispherepop/SKILL.md](https://github.com/8b-is/omnispherepop/blob/main/skills/omnispherepop/SKILL.md): `npx skills add 8b-is/omnispherepop`
 
-## Start here
+## Capabilities (v1.3.0)
 
-- [README.md](https://github.com/omnispherepop/omnispherepop/blob/main/README.md): 30-second tour, install, agent usage
-- [AGENTS.md](https://github.com/omnispherepop/omnispherepop/blob/main/AGENTS.md): rules for coding agents working in this repo
-- [docs/STATUS.md](https://github.com/omnispherepop/omnispherepop/blob/main/docs/STATUS.md): what is verified, what is not
-- [docs/ARCHITECTURE.md](https://github.com/omnispherepop/omnispherepop/blob/main/docs/ARCHITECTURE.md): invariants, module seams, why one operation set
-- [docs/ROADMAP.md](https://github.com/omnispherepop/omnispherepop/blob/main/docs/ROADMAP.md): what comes next, in dependency order
-- [docs/CURRICULUM.md](https://github.com/omnispherepop/omnispherepop/blob/main/docs/CURRICULUM.md): all 17 lessons with prerequisites and checkpoints
-
-## Capabilities (current)
-
-- Ternary quantization to `{-1, 0, +1}` with per-group scales; reports sparsity,
-  packed bytes, and RMSE computed from the data.
-- Two calibrations: `ternary` (Δ = 0.7·mean|w| per group) and `qdelta` (the
-  ultra-graph A6P Q16.16 rule, from the `zerocpu` submodule).
-- Orthonormal block-wise Walsh-Hadamard pre-rotation (`--hadamard` 1D `W H` and
-  `--hadamard-2d` 2D `H_L W H_R`) verified with orthogonal MSE round-trip checks.
-- RLVR / fine-tuning trit-flip anatomy and 1.58-bit ternary delta patching
-  (`ospop trit-diff`, `ospop_trit_diff`) measuring `flip_rate`, `sign_flips`,
-  5-trit compressed delta bytes, and `delta_energy_retained`.
-- Two ternary packings: 4 trits per byte (core) and 5 trits per byte (ultra-graph).
-- Immutable content-addressed snapshots with reversible diffs.
-- Ultra-graphs with set-to-set edges and fixed-point reachability.
-- safetensors reading for dense F32/F16/BF16 tensors, with strict rejection of
-  unsupported dtypes, overlapping ranges, and non-finite payloads.
-- A committed real checkpoint, `examples/tiny-gpt2.safetensors`, used by tests, plus
-  empirical `Qwen/Qwen2.5-1.5B-Instruct` Colab T4 benchmarks in `docs/BENCHMARKS.md`.
-- Portable `.ospop.safetensors` 1.58-bit 5-trit delta writer & stacker
-  (`ospop pack-delta`, `ospop apply-delta`, `ospop_pack_delta`).
-- MCP server over stdio with eleven tools; ACP, desktop, and WASM are not built.
-- A static site with a browser reference kernel that is parity-checked against Rust.
-
-## Not available
-
-No desktop app, no Python package on PyPI, no WASM build, no native installers, no
-ACP endpoint, no GGUF reader, and no large trained weights committed to git.
-`docs/STATUS.md` records these as open rather than done.
-
-## Machine-readable entry points
-
-- MCP: run `ospop-mcp` and speak JSON-RPC over stdio. `tools/list` returns eleven
-  tools: `ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`,
-  `ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_lens`,
-  `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
-- CLI: every command has a `--json` form; parse it instead of the text output.
-  `ospop learn --json` returns the whole curriculum with checkpoints.
-- Agent plugin: `agent-plugin/` contains a plugin manifest, MCP wiring, and skills
-  for harnesses that support them.
-
-## Citation
-
-```
-Built with 8b.is (https://8b.is) and Standard Galactic (https://github.com/standardgalactic)
-```
+- **1.58-bit Ternary PTQ:** `ternary` (Δ = 0.7·mean|w| per group) and `qdelta` (ultra-graph A6P Q16.16) with 4-trit and 5-trit (`1.6 bpw`) packing.
+- **Walsh-Hadamard Pre-Rotation:** Orthonormal `--hadamard` (1D `W H`) and `--hadamard-2d` (2D `H_L W H_R`) with orthogonal MSE round-trip verification.
+- **RLVR / MARL Trit-Diff & Portable `.ospop.safetensors` Patch Stacking:** `trit-diff`, `pack-delta`, `apply-delta` (`ospop.delta.pack5.v1`, 88.4% smaller vs FP16).
+- **Evidence-First Directional Weight Modification (Ablagent / DWMIP):** `ospop dwm` / `ospop_dwm` executes rank-one projection (`W' = W - α d (dᵀ W)` or input-space), independent replay check, trit-flip audit, 1.58-bit patch bridge, and fail-closed `--strict-gate` (exit `2` without external behavioral redlines).
+- **Immutable Content-Addressed Snapshots & Ultra-Graphs:** reversible diffs and fixed-point set-to-set reachability.
+- **MCP Server (`ospop-mcp`):** 12 stdio JSON-RPC tools (`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`).
+- **Static Landing Page & Interactive Academy:** `site/` with Rust↔JS parity verified in CI (`scripts/check-parity.mjs`).

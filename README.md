@@ -1,135 +1,213 @@
 <p align="center">
+  <img src="assets/logo.svg" alt="Omnispherepop logo" width="88" height="88" />
+</p>
+
+<h1 align="center">Omnispherepop (<code>ospop</code>)</h1>
+
+<p align="center">
+  <strong>Weight programming for humans and agents.</strong><br />
+  1.58-bit ternary PTQ · 1D/2D Walsh-Hadamard · Stackable <code>.ospop.safetensors</code> RLVR/MARL diffs · Ablagent / DWMIP directional weight surgery · 12-tool MCP server
+</p>
+
+<p align="center">
+  <a href="https://github.com/8b-is/omnispherepop/stargazers"><img src="https://img.shields.io/github/stars/8b-is/omnispherepop?style=for-the-badge&logo=github&color=56e0a0" alt="GitHub Stars" /></a>
+  <a href="https://github.com/8b-is/omnispherepop/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/8b-is/omnispherepop/ci.yml?style=for-the-badge&label=CI" alt="CI" /></a>
+  <a href="https://github.com/8b-is/omnispherepop/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/8b-is/omnispherepop/pages.yml?style=for-the-badge&label=Pages" alt="Pages" /></a>
+  <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-7cc4ff?style=for-the-badge" alt="License" /></a>
+  <a href="https://huggingface.co/datasets/eightb/omnispherepop-benchmarks"><img src="https://img.shields.io/badge/HF-Benchmarks%20%26%20Patches-ffcc4d?style=for-the-badge&logo=huggingface" alt="Hugging Face Benchmarks" /></a>
+</p>
+
+<p align="center">
+  <a href="https://8b-is.github.io/omnispherepop/">Live Sandbox &amp; Landing Page</a> ·
+  <a href="#install">One-Line Install</a> ·
+  <a href="#notebooks--educational-articles">Colab Notebooks &amp; Articles</a> ·
+  <a href="#directional-weight-modification-ablagent--dwmip">Ablagent / DWMIP</a> ·
+  <a href="docs/BENCHMARKS.md">Benchmarks</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
   <img src="assets/hero.svg" alt="Omnispherepop — weight programming for humans and agents" width="100%">
 </p>
 
-# Omnispherepop
-
-[![ci](https://github.com/8b-is/omnispherepop/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/omnispherepop/actions/workflows/ci.yml)
-[![pages](https://github.com/8b-is/omnispherepop/actions/workflows/pages.yml/badge.svg)](https://github.com/8b-is/omnispherepop/actions/workflows/pages.yml)
-
-**Weight programming for humans and agents.** Omnispherepop treats neural weights as a
-program instead of an opaque blob: 1.58-bit ternary quantization, 1D/2D Walsh-Hadamard
-pre-rotation, portable `.ospop.safetensors` delta patches, ultra-graphs, reversible diffs,
-and an academy that teaches by making you move real weights.
+---
 
 ## ELI5: What is Weight Programming?
 
-Imagine a neural network as a mixing console with a billion dimmer switches (floating-point weights). Normally, you treat that console as a sealed black box: you either retrain the whole thing or ship a multi-gigabyte binary blob.
+Imagine an LLM as a mixing console with **1.5 billion dimmer switches** (floating-point weights). Normally, you treat that console as a sealed black box: retrain everything or ship a multi-gigabyte binary blob.
 
-**Weight programming opens the box and treats weights like source code:**
-- **Dimmer switches → 3-way light switches (`{-1, 0, +1}`):** Instead of 32-bit floats, each weight becomes off, negative, or positive (`5 trits per byte` = **1.6 bits/weight**, 95% smaller than FP32 / 88.4% smaller than FP16).
-- **Smooth the spikes first (Walsh-Hadamard `--hadamard` / `--hadamard-2d`):** Before snapping weights to trits, an exact self-inverse rotation spreads rare giant outlier weights evenly across each group so normal weights don't get crushed.
-- **Git diffs for fine-tuning (`trit-diff`, `pack-delta`, `apply-delta`):** Instead of shipping a whole new fine-tuned model, compress *only* what reinforcement learning changed (`ΔW`) into a portable `.ospop.safetensors` 1.58-bit patch you can inspect, stack, and reverse with a receipt.
+**Omnispherepop opens the box and treats neural weights like source code:**
+
+- **Dimmer switches → 3-way switches (`{-1, 0, +1}`):** Compress weights to **5 trits per byte (1.6 bits/weight)** — **95.0% smaller than FP32 / 88.4% smaller than FP16** with zero `unsafe` Rust.
+- **Smooth outlier spikes first (`--hadamard` / `--hadamard-2d`):** An exact self-inverse Walsh-Hadamard rotation spreads giant outlier channels evenly across each 128-weight group before snapping to trits (cutting PTQ KL by **up to 13×**, and **4.0× full-model** when fused with SmoothQuant).
+- **Git diffs for fine-tuning, RLVR & MARL (`trit-diff`, `pack-delta`, `apply-delta`):** Compress *only* what RL changed (`ΔW`) into a portable `.ospop.safetensors` 1.58-bit patch you can inspect, stack orthogonally across skills, and reverse with a receipt.
+- **Evidence-first directional surgery (`ospop dwm` — wired with [Ablagent / DWMIP](https://github.com/Blackfrost-AI/Ablagent)):** Project out a single unit direction (`W' = W - α d̂ (d̂ᵀ W)`) with independent replay verification, fail-closed policy gates (`--strict-gate`), and 1.58-bit patch export.
 
 ```text
-tensor layer14.o_proj.base (ternary): 65536 values in 512 groups
-trits: 16384 bytes vs 262144 float bytes (93.8% smaller, 95.0% with 5-trit packing)
-sparsity 42.0%  mse 0.0001  scale range [0.0178, 0.0290]  hadamard(2d) ok=true
+trit-diff layer14.o_proj.base -> layer14.o_proj.s3_marl (group 128): 57 / 65536 changed (0.087% flip, 0 direct sign flips)
+pack-delta (ospop.delta.pack5.v1): 15478 B vs 262144 B f32 (94.1% smaller vs f32, 88.2% vs fp16)  energy_retained 82.3%  round_trip true
+apply-delta layer14.o_proj.base: stacked 2 patch(es) [math + s3_marl] (30956 B total)  ok=true
 
-trit-diff layer14.o_proj.base -> layer14.o_proj.grpo (group 128): 144 / 65536 changed (0.220% flip, 0 direct sign flips)
-1.58b delta: 13108 B (5-trit) vs 262144 B (f32)  delta_sparsity 41.9%  delta_mse 8.439e-10  energy_retained 81.8%
+dwm layer.weight [16x32] (dense.rank_one_output.v0, alpha=0.60): attenuation 60.0% (1.58b patch 45.8%)  rel_frob 0.232  replay_ok=true
+gate=eligible  authorization=not_granted  trit_flip=9.375% (sign_flips=0)  1.58b_patch=408 B  round_trip=true
 ```
 
-No account, no telemetry, no model download required to start. The demo snapshot is generated deterministically, so the terminal, the browser, and CI all see the same numbers.
+No account, no telemetry, no model download required to start. The demo snapshot is generated deterministically so your terminal, browser sandbox, MCP agent, and CI see the exact same numbers.
 
-## 30-second tour
+---
+
+## Install
+
+### One-liner (macOS & Linux)
+```bash
+curl -fsSL https://raw.githubusercontent.com/8b-is/omnispherepop/main/scripts/install.sh | sh
+```
+
+### Cargo (Rust 1.78+)
+```bash
+cargo install --git https://github.com/8b-is/omnispherepop --bin ospop --bin ospop-mcp
+```
+
+### Homebrew (macOS & Linux)
+```bash
+brew install --formula https://raw.githubusercontent.com/8b-is/omnispherepop/main/packaging/homebrew/ospop.rb
+```
+
+### Agent Skill (`npx skills`) & MCP Server
+```bash
+# Install the Omnispherepop skill for Claude Code, OpenCode, Codex, Cursor, etc.
+npx skills add 8b-is/omnispherepop
+```
+```json
+{
+  "mcpServers": {
+    "omnispherepop": {
+      "command": "ospop-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+---
+
+## 30-Second Tour
 
 ```bash
-cargo install --git https://github.com/8b-is/omnispherepop --bin ospop
+ospop inspect                                         # content-addressed snapshot identity
+ospop quantize --group-size 128 --hadamard --eli5     # 1.58b ternary PTQ + 1D Walsh-Hadamard
+ospop dwm --tensor layer.weight --alpha 0.6 --eli5    # Ablagent/DWMIP rank-1 directional edit
+ospop lens --view ternary --eli5                      # inspect trits visually
+ospop learn wp.ternary                                # interactive lab with observed checkpoint
 
-ospop inspect                                  # snapshot identity and tensors
-ospop quantize --group-size 128                # ternary PTQ, real size and error numbers
-ospop quantize --group-size 128 --hadamard     # 1D Walsh-Hadamard pre-rotation (W H)
-ospop lens --view ternary --eli5               # the same tensor through the ternary lens
-ospop learn wp.ternary                         # a lesson with an observed checkpoint
-
-# Real safetensors checkpoints: 2D Hadamard, RLVR trit-diff, and portable 1.58b delta files
+# Real safetensors checkpoints: 2D Hadamard, RLVR/MARL trit-diff, and multi-skill 1.58b stacking
 ospop --file examples/tiny-gpt2.safetensors inspect
-ospop --file model.safetensors quantize --tensor layer14.o_proj.base --group-size 128 --hadamard-2d 256
-ospop --file model.safetensors trit-diff --base layer14.o_proj.base --target layer14.o_proj.grpo
-ospop --file model.safetensors pack-delta --base layer14.o_proj.base --target layer14.o_proj.grpo --out grpo.ospop.safetensors
-ospop --file model.safetensors apply-delta --tensor layer14.o_proj.base --patch grpo.ospop.safetensors
+ospop --file ckpt.safetensors quantize --tensor layer14.o_proj.base --group-size 128 --hadamard-2d 256
+ospop --file ckpt.safetensors trit-diff --base layer14.o_proj.base --target layer14.o_proj.grpo
+ospop --file ckpt.safetensors pack-delta --base layer14.o_proj.base --target layer14.o_proj.grpo --out math.ospop.safetensors
+ospop --file ckpt.safetensors apply-delta --tensor layer14.o_proj.base --patch math.ospop.safetensors --patch marl.ospop.safetensors
 ```
 
-## Weight programming, concretely
+---
 
-| Operation | What it does | Evidence |
+## Architecture: Harness → Loop → Graph
+
+Reliable AI weight engineering isn't a better prompt — it's three distinct layers (read our full guide: [`docs/articles/02-harness-loop-graph-for-weight-engineering.md`](docs/articles/02-harness-loop-graph-for-weight-engineering.md)):
+
+| Layer | Role | Inside Omnispherepop |
 |---|---|---|
-| `quantize` | Δ-threshold or A6P `qdelta` to `{-1, 0, +1}`, optional `--hadamard` (1D) / `--hadamard-2d` (2D) | sparsity, 4/5-trit packed bytes, MSE, `hadamard_orthogonal_ok` |
-| `trit-diff` | compare base vs fine-tuned/RLVR tensors through the ternary lens | `flip_rate`, `sign_flips`, 1.58b `delta_mse`, `delta_energy_retained` |
-| `pack-delta` / `apply-delta` | serialize & stack portable `.ospop.safetensors` 5-trit RLVR diffs (`ospop.delta.pack5.v1`) | `artifact_bytes`, `compression_vs_fp16`, `round_trip_ok: true` |
-| `lens` | one tensor through ternary, heatmap, graph, diff, histogram views | rendered output, round-trip flag |
-| `diff` | reversible edit set bound to a snapshot identity | `round_trip_ok: true` |
-| `prune` | keep the subgraph reachable from a root ultra-edge | kept/dropped counts, restore check |
-| `learn` | 17 lessons in 5 tracks, each with an observed checkpoint | per-lesson verdict from the real runtime |
-| `load --file` | read a safetensors checkpoint (dense F32/F16/BF16) | tensor count, snapshot id, strict rejection of malformed files |
+| **Harness** *(Environment & Walls)* | Gives humans & agents narrow tools, memory on disk, and unbypassable guardrails | One `Program` enum across CLI, **12-tool `ospop-mcp`**, and browser; `#![forbid(unsafe_code)]` zero-dependency `ospop-core`; `AGENTS.md` + `llms.txt` |
+| **Loop** *(Evidence, Not Vibes)* | Replaces self-report with deterministic checks, replay receipts, and hard exits | `round_trip_ok`, `hadamard_orthogonal_ok`, `replay_ok`, Rust↔JS `check-parity.mjs`, and fail-closed `ospop dwm --strict-gate` (exit `2`) |
+| **Graph** *(Composable Flow)* | Splits independent work into frozen, reversible, stackable artifacts | Ultra-graph set-to-set edges (`ospop_core::graph`) and orthogonal 1.58-bit `.ospop.safetensors` multi-skill patch stacking |
 
-Two calibrations ship. `--scheme ternary` thresholds each group at Δ = 0.7·mean|w| and keeps a per-group scale. `--scheme qdelta` applies the ultra-graph A6P rule in Q16.16, which needs no look at the data. Both report the same fields, so you can compare them on one tensor.
+---
 
-Every surface is one `Program` enum plus `Runtime::execute`. The CLI, the MCP server, and the browser kernel are adapters over the same operations, and `scripts/check-parity.mjs` fails the build if the browser drifts from Rust.
+## Directional Weight Modification (Ablagent / DWMIP)
 
-## Empirical highlights (`Qwen/Qwen2.5-1.5B-Instruct`, Colab T4)
+Omnispherepop natively integrates the evidence-first **DWMIP** contract pioneered by [`Blackfrost-AI/Ablagent`](https://github.com/Blackfrost-AI/Ablagent) (Apache-2.0) in zero-unsafe Rust (`crates/ospop-core/src/dwm.rs`, `ospop dwm`, `ospop_dwm`):
 
-Full reproducible measurements live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md):
+- **Exact rank-one projection:** `W' = W - α d̂ (d̂ᵀ W)` (`dense.rank_one_output.v0`) or input-space `W' = W - α (W d̂) d̂ᵀ`, computed in FP64 accumulation with strict unit-norm binding (`dwmip.bound-direction.v0`).
+- **Independent replay & fail-closed gate:** Every run replays the transform, checks perturbation bounds (`rel_frobenius_delta`), audits trit flips, and with `--strict-gate` exits `2` (`status: "blocked"`, `authorization: "not_granted"`) whenever external behavioral redline evidence is absent.
+- **1.58-bit DWM patch bridge:** Export any directional intervention directly to `.ospop.safetensors` (`--out dwm.ospop.safetensors`) and stack it alongside RLVR or MARL skill patches!
 
-- **1.58-bit ternary RLVR diffs outperform dense FP16 Dr. GRPO:** On 48 held-out verifiable Countdown tasks, `FP16 Base + ospop(ΔW)` scored **`25.0%`** (`37.5%` 3-num, `12.5%` zero-shot 4-num, `100%` format) vs **`20.8%`** for unquantized FP16 Dr. GRPO and `12.5%` for FP16 Base, while shrinking the diff by **88.4% vs FP16 (95.0% vs FP32)** (`303 MB` vs `2.62 GB`) and retaining `81.8%` of update energy (naturally denoising low-magnitude RLVR gradient noise).
-- **Walsh-Hadamard pre-rotation cuts PTQ KL by up to 13×:** 1D `W H` dropped `k=8/28` hybrid KL from `2.59 → 0.20` (`83.3%` zero-shot format vs `0.0%` plain); 2D `H W H` dropped full `28/28` (100% 1.6-bpw) KL by **−40.6%** (`11.76 → 6.98`).
-- **RLVR trit-flip anatomy:** Only `0.115%` of trits flipped across 1.31B weights (`0.00000%` direct `+1 ↔ -1` sign flips), concentrated 2.7× more heavily in attention (`k/q/o_proj`) than `down_proj`, overlapping the exact mid-network hub (`L12–L14`) with peak quantization sensitivity.
+---
 
-## Agents (`ospop-mcp`)
+## Operations & 12 MCP Tools
 
-`ospop-mcp` speaks MCP over stdio with **11 tools**, so an assistant can drive the same operations you type:
+| CLI Operation | MCP Tool | What it does | Measured Evidence |
+|---|---|---|---|
+| `inspect` | `ospop_inspect` | snapshot identity & tensor shapes | SHA-256 snapshot id, tensor count |
+| `quantize` | `ospop_quantize` | `ternary` or A6P `qdelta`, optional `--hadamard` / `--hadamard-2d` | sparsity, 4/5-trit bytes, MSE, `hadamard_orthogonal_ok` |
+| `trit-diff` | `ospop_trit_diff` | compare base vs RLVR/MARL weights through the ternary lens | `flip_rate`, `sign_flips`, `delta_mse`, `delta_energy_retained` |
+| `pack-delta` / `apply-delta` | `ospop_pack_delta` | serialize & stack `.ospop.safetensors` (`ospop.delta.pack5.v1`) | `artifact_bytes`, `compression_vs_fp16`, `round_trip_ok` |
+| `dwm` | `ospop_dwm` | Ablagent/DWMIP rank-1 directional edit + 1.58b patch export | `directional_attenuation`, `post_158b_attenuation`, `replay_ok`, `decision` |
+| `lens` | `ospop_lens` | ternary, heatmap, graph, diff, sparsity-histogram views | rendered output, round-trip flag |
+| `diff` / `prune` | `ospop_diff` / `ospop_prune` | reversible snapshot edit / ultra-graph reachability | `round_trip_ok`, kept/dropped counts |
+| `learn` / `explain` | `ospop_learn` / `ospop_explain` | 17 observed-checkpoint labs & ELI5 explainer | per-lesson runtime checkpoint verdict |
+| `--file` / `load` | `ospop_load_safetensors` / `ospop_load_demo` | dense F32/F16/BF16 safetensors loader | strict rejection of malformed files |
 
-```bash
-printf '%s\n' \
- '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
- '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
- '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ospop_quantize","arguments":{"tensor":"layer.weight","hadamard":true}}}' \
- | ospop-mcp
-```
+---
 
-Tool names: `ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
+## Empirical Highlights (Free Colab T4 · Verified Against Rust CLI)
 
-## Academy & Site
+Full reproducible numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and public artifacts/patches on Hugging Face at https://huggingface.co/datasets/eightb/omnispherepop-benchmarks:
 
-Seventeen lessons across Foundations, Deep Learning, LLMs, Weight Programming, and AI Systems. Each lesson binds a lab to a real tensor slice and verifies an observed checkpoint — sparsity, reconstruction error, patch round-trip, or graph reachability — not a multiple-choice quiz. `ospop learn` lists them; `ospop learn <id>` runs one.
+- **Live `0.00 pp` zero-interference dual-skill stacking (`Qwen/Qwen3-1.7B`):** Stacking `Δ_math_1.58b + Δ_marl_1.58b` simultaneously onto one base reproduced exact single-patch Countdown Math (**`33.3%`**, 4× zero-shot 4-num transfer `4.2% → 16.7%`) AND exact `s3-maze` swarm solve (**`50.0%`** at `N=4` & `N=6`, `8.0` steps) — backed by **`global cos = -0.00001`** across all 28 layers (`196` matrices), and verified triple-stacking `[Math RLVR + InfoGain MARL + Ablagent DWM]` in Rust `ospop v1.3.0` (`46,434 B` total vs `262,144 B` f32).
+- **1.58-bit Math RLVR diffs beat dense FP16 Dr. GRPO (`Qwen2.5-1.5B`):** On 48 held-out Countdown tasks, `FP16 Base + ospop(ΔW)` hit **`25.0%`** (`100%` format, **−88.4% vs FP16**) vs **`20.8%`** for full FP16 Dr. GRPO and `12.5%` for FP16 Base.
+- **1.58-bit `s³` Cooperative MARL diffs beat dense FP16 MARL (`HuggingFaceSwarms/s3-maze`):** Trained only on `N=2` swarms (`6.5 min` on T4), `FP16 Base + ospop 1.58b MARL Diff` reached **`100.0%` solve** (`5.2` steps, `44.3%` redundancy, `+1.520` reward) at `N=4` (beating FP16 MARL `95.8%`) and **`100.0%`** at `N=6` (3× team-size scaling!).
+- **Math RLVR and Cooperative MARL are near-exact orthogonal:** Peak trit-flip bands separate by depth (`L12–L14` vs `L14–L19`), and even on shared Layer 14 `cos(ΔW_math, ΔW_marl) = -0.00015` (`o_proj`) / `+0.00038` (`down_proj`).
+- **SmoothQuant + Walsh-Hadamard fusion (`SQ(α=0.5) + had1`):** Cuts full `28/28` zero-shot 1.6-bpw PTQ KL **4.0×** (`11.76 → 2.94`).
 
-`site/` is static HTML, CSS, and vanilla JS generated from the CLI by `scripts/build-site.sh`:
+---
 
-```bash
-bash scripts/build-site.sh
-python3 -m http.server 8099 --directory site   # then open http://localhost:8099/
-```
+## Notebooks & Educational Articles
 
-## Ultra-graph & Real Checkpoint
+### Runnable Colab / Jupyter Notebooks ([`notebooks/`](notebooks/))
+| Notebook | Topic | Launch |
+|---|---|---|
+| [`01_weight_programming_158bit_ptq.ipynb`](notebooks/01_weight_programming_158bit_ptq.ipynb) | 1.58-bit PTQ, outlier Walsh-Hadamard (`W H`), Rust CLI parity | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/01_weight_programming_158bit_ptq.ipynb) |
+| [`02_rlvr_trit_diff_and_dual_skill_stacking.ipynb`](notebooks/02_rlvr_trit_diff_and_dual_skill_stacking.ipynb) | HF checkpoints, Math vs MARL orthogonality, `.ospop.safetensors` stacking | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/02_rlvr_trit_diff_and_dual_skill_stacking.ipynb) |
+| [`03_dwm_abliteration_evidence_first.ipynb`](notebooks/03_dwm_abliteration_evidence_first.ipynb) | Ablagent / DWMIP rank-one surgery, `--strict-gate`, 1.58b patch export | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/8b-is/omnispherepop/blob/main/notebooks/03_dwm_abliteration_evidence_first.ipynb) |
 
-`third_party/ultra-graph` is a submodule whose `zerocpu` crate supplies 5-trit packing (`1.6 bpw`) and the A6P Q16.16 quantizer behind `--scheme qdelta`. `examples/tiny-gpt2.safetensors` (64 tensors, ~454 KB) is committed under test for real safetensors IO verification.
+### Educational Articles ([`docs/articles/`](docs/articles/))
+1. [**From Floating-Point Blobs to Weight Programming**](docs/articles/01-llm-training-and-weight-programming.md) — ELI5 → SOTA guide to LLM training, RLVR, MARL, Walsh-Hadamard, SmoothQuant, and 1.58-bit diffs.
+2. [**Harness, Loop, Graph for Weight Engineering**](docs/articles/02-harness-loop-graph-for-weight-engineering.md) — Applying the 3-layer agent architecture (environment, verifiable evidence, dependency flow) to reliable weight systems.
+3. [**Evidence-First Directional Weight Modification (DWM / DWMIP)**](docs/articles/03-directional-weight-modification-dwmip.md) — How Ablagent's rank-one projection and fail-closed gates bridge to stackable 1.58-bit `.ospop.safetensors` patches.
 
-## Coding agents
+---
 
-- `AGENTS.md` — the rules an agent must follow in this repository.
-- `llms.txt` — a compact map of what exists and what does not.
-- `docs/BENCHMARKS.md` — real Colab T4 `Qwen2.5-1.5B-Instruct` measurements & Rust CLI verification.
-- `docs/adr/` — why one operation set, and why ultra-graph is a submodule.
-- `agent-plugin/` — plugin manifest, MCP wiring, and skills.
-
-## Repository layout
+## Repository Layout
 
 ```text
-crates/ospop-core       trits, PTQ, 1D/2D Walsh-Hadamard, .ospop.safetensors deltas, ultra-graphs, snapshots
-crates/ospop-runtime    Program enum and Runtime::execute
-crates/ospop-academy    curriculum, lessons, checkpoint verification
+crates/ospop-core       zero-unsafe core: trits, PTQ, 1D/2D Hadamard, .ospop.safetensors, DWM/DWMIP, ultragraphs, snapshots
+crates/ospop-runtime    Program enum and Runtime::execute (single truth for CLI, MCP, browser)
+crates/ospop-academy    17 lessons across 5 tracks with observed checkpoints
 crates/ospop-cli        binary `ospop`
-crates/ospop-mcp        binary `ospop-mcp`, 11-tool MCP over stdio
+crates/ospop-mcp        binary `ospop-mcp`, 12-tool MCP over stdio
+notebooks/              3 runnable Colab / Jupyter notebooks
+docs/articles/          educational deep-dives on LLM training, weight-programming, Harness/Loop/Graph, DWMIP
+skills/omnispherepop/   `npx skills add 8b-is/omnispherepop` agent skill
+packaging/homebrew/     Homebrew formula (`ospop.rb`)
+scripts/                one-liner `install.sh`, site build, owner drift check, Rust<->JS parity check
+site/                   GitHub Pages landing page, live ternary sandbox, academy pages
 third_party/ultra-graph git submodule: zerocpu kernels (5-trit packing, A6P)
-agent-plugin/           plugin manifest, MCP wiring, agent skills
-examples/               real safetensors checkpoint used by tests
-site/                   landing, sandbox, academy pages
-scripts/                site build, owner drift check, kernel parity check
-docs/                   architecture, benchmarks, roadmap, release status
 ```
 
-## Publishing
+---
+
+## Star History
+
+<a href="https://star-history.com/#8b-is/omnispherepop&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=8b-is/omnispherepop&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=8b-is/omnispherepop&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=8b-is/omnispherepop&type=Date" />
+ </picture>
+</a>
+
+---
+
+## Publishing & Mirrors
 
 Three homes, because ownership is joint. **Codeberg is canonical** (`codeberg.org/8b-is/omnispherepop`); GitHub carries two mirrors for reach, one per owner account.
 
@@ -139,15 +217,8 @@ Three homes, because ownership is joint. **Codeberg is canonical** (`codeberg.or
 | GitHub | https://github.com/8b-is/omnispherepop | mirror |
 | GitHub | https://github.com/peterlodri-sec/omnispherepop | mirror |
 
-```bash
-bash scripts/setup-remotes.sh --with-codeberg   # wire origin (canonical), 8b-is, peter
-git push -u origin main --tags                  # canonical first
-git push 8b-is main --tags
-git push peter main --tags
-```
+`scripts/sync-owners.sh --check` fails CI if a URL drifts or a mirror is dropped from this table or from `OWNERS.toml`.
 
-`scripts/sync-owners.sh --check` fails if a URL drifts or a mirror is dropped from this table or from `OWNERS.toml`.
+## Governance, Acknowledgments & License
 
-## Governance, Status, Contributing & License
-
-Built with [8b.is](https://8b.is) and [Standard Galactic](https://github.com/standardgalactic). See [`GOVERNANCE.md`](GOVERNANCE.md), [`TRADEMARK.md`](TRADEMARK.md), [`CLA.md`](CLA.md), [`docs/STATUS.md`](docs/STATUS.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`SECURITY.md`](SECURITY.md). Licensed **MIT OR Apache-2.0**.
+Built with [8b.is](https://8b.is) and [Standard Galactic](https://github.com/standardgalactic). See [`ACKNOWLEDGMENTS.md`](ACKNOWLEDGMENTS.md), [`GOVERNANCE.md`](GOVERNANCE.md), [`TRADEMARK.md`](TRADEMARK.md), [`CLA.md`](CLA.md), [`docs/STATUS.md`](docs/STATUS.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`SECURITY.md`](SECURITY.md). Licensed **MIT OR Apache-2.0**.

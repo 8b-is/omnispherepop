@@ -1,57 +1,72 @@
-# Contributing
+# Contributing to Omnispherepop (`ospop`)
 
-Thanks for pushing on this. Omnispherepop is jointly owned; see `GOVERNANCE.md`.
+Thanks for building with us. Omnispherepop is jointly owned and Apache-2.0 / MIT dual-licensed; see [`GOVERNANCE.md`](GOVERNANCE.md) and [`OWNERS.toml`](OWNERS.toml).
 
-## Setup
+---
+
+## Development Setup & Local Gates
+
+No accounts, API keys, or external downloads are needed: the demo snapshot is deterministic and `examples/tiny-gpt2.safetensors` is committed for real checkpoint tests.
 
 ```bash
-cargo build --workspace
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+# Rust workspace (MSRV 1.78, zero unsafe in ospop-core)
 cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# Identity, static site, and Rust <-> JS kernel parity gates
 bash scripts/sync-owners.sh --check
+bash scripts/build-site.sh
+node scripts/check-parity.mjs
 ```
 
-No account, no network needed for tests: the demo snapshot is generated deterministically.
+---
 
-## The rule that matters
+## Our Engineering Philosophy: Harness → Loop → Graph
 
-Every user-visible claim must be produced by code that runs in CI. If you add an
-operation, add it to `Program` in `crates/ospop-runtime` and let the CLI and MCP pick it
-up. If you add a lesson, give it a `Checkpoint` that reads an observation, not a
-multiple-choice answer.
+We structure every contribution around three layers (inspired by [@0xWhitemon's *Harness, Loop, Graph*](docs/articles/02-harness-loop-graph-for-weight-engineering.md)):
 
-Tests are the evidence. A test that asserts a number the code computed is fine; a test
-that asserts a number you typed from a previous run is a comment.
+1. **Harness (Environment & Contracts):**
+   - One operation set: add new operations to `Program` in `crates/ospop-runtime`, never only in a single adapter. CLI (`ospop`), MCP (`ospop-mcp`), and browser (`site/`) stay synchronized.
+   - `#![forbid(unsafe_code)]` in `crates/ospop-core` (zero external runtime dependencies in `ospop-core`).
+   - Explicit contracts and fail-closed errors (`String` messages citing the offending value; no `unwrap()` on user input).
+2. **Loop (Evidence, Not Vibes):**
+   - Every user-visible claim, benchmark, or DWM intervention must be produced by code that runs and verifies deterministically.
+   - Write the check before the code: tests assert computed invariants (`round_trip_ok`, `replay_ok`, `hadamard_orthogonal_ok`, exact Rust↔JS parity) rather than copy-pasted numbers.
+   - For DWM / Ablagent operations (`ospop dwm`), preserve fail-closed gate semantics: structural replay never substitutes for behavioral holdout evidence.
+3. **Graph (Bounded, Composable Modules):**
+   - Keep `ospop-core` primitives small and composable (`ternary`, `quantize`, `hadamard`, `delta`, `dwm`, `ultragraph`, `snapshot`, `graph`, `safetensors`).
+   - Do not break `.ospop.safetensors` (`ospop.delta.pack5.v1`) backward compatibility without bumping the format version.
 
-## Adding a lesson
+---
 
-1. Add a `Lesson` entry to `LESSONS` in `crates/ospop-academy/src/lib.rs` with a real
-   `lab_target` from the demo snapshot and a `Checkpoint` the runtime can satisfy.
-2. Wire its prerequisites so `curriculum_graph` stays acyclic in the reachability sense.
-3. Run `cargo test -p ospop-academy`; the suite requires every lesson to pass its own
-   checkpoint, so a lesson cannot land with a placeholder lab.
-4. Run `bash scripts/build-site.sh` so the site picks up the page.
+## Common Contribution Workflows
 
-## Adding an ELI5 topic alias
+### Adding a new weight operation
+1. Implement the pure, zero-unsafe primitive and unit tests in `crates/ospop-core/src/`.
+2. Add the `Program` variant and execution branch in `crates/ospop-runtime/src/lib.rs`.
+3. Wire the CLI subcommand in `crates/ospop-cli/src/main.rs` (human + `--json` + `--eli5`).
+4. Expose the matching tool in `crates/ospop-mcp/src/main.rs` and update `catalog_matches_the_runtime`.
+5. Update `skills/omnispherepop/SKILL.md`, `agent-plugin/skills/omnispherepop/SKILL.md`, and `README.md`.
 
-Aliases live in `Program::Explain` in `crates/ospop-runtime/src/lib.rs`. Add the alias,
-point it at a lesson, and add it to the runtime test that exercises every topic.
+### Adding an Academy lesson
+1. Add a `Lesson` entry to `LESSONS` in `crates/ospop-academy/src/lib.rs` with a real `lab_target` and an observed `Checkpoint`.
+2. Keep `curriculum_graph` acyclic and verify with `cargo test -p ospop-academy`.
+3. Run `bash scripts/build-site.sh` to regenerate the static academy pages.
 
-## Commit and CLA
+### Adding a notebook or educational article
+- Place standalone Colab/Jupyter notebooks in `notebooks/` (free T4 GPU friendly, deterministic seeds, zero hardcoded secrets).
+- Place deep-dive guides in `docs/articles/` and link them in `README.md` and `site/index.html`.
 
-Sign off every commit with DCO:
+---
+
+## Commit Hygiene & DCO Sign-off
+
+Sign off every commit with DCO (`-s`) to record agreement to [`CLA.md`](CLA.md):
 
 ```bash
-git commit -s -m "feat(core): ..."
+git commit -s -m "feat(core): add evidence-first DWM rank-one projection"
 ```
 
-That records agreement to `CLA.md`. Corporate contributors covered by a separate
-agreement may reference it in the pull request instead.
-
-## Style
-
-- `#![forbid(unsafe_code)]` in core crates. Unsafe needs a reviewed safety contract.
-- Errors are `String` messages with the offending value in them; no `unwrap` on input.
-- No owner names, repo URLs, or license strings outside `OWNERS.toml`.
-- Commit subjects: `type(scope): imperative summary`, under 72 characters.
+- Subject format: `type(scope): imperative summary`, ≤ 72 characters (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
+- Never hardcode personal URLs or duplicate license/owner identity outside `OWNERS.toml` (`bash scripts/sync-owners.sh --check` enforces this in CI).

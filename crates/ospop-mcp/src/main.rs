@@ -4,7 +4,7 @@
 //! stdio JSON-RPC, no runtime dependencies beyond serde_json: the eight tools
 //! all build a `Program` and call the same runtime the CLI uses.
 
-use ospop_runtime::{LensView, Program, Runtime, Scheme, Threshold};
+use ospop_runtime::{DwmAxis, LensView, Program, Runtime, Scheme, Threshold};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 
@@ -62,6 +62,18 @@ fn tools() -> Vec<Tool> {
                 "group_size": { "type": "integer", "default": 128 },
                 "hadamard": { "type": "boolean", "default": false }
             }, "required": ["base_tensor", "target_tensor"] }),
+        },
+        Tool {
+            name: "ospop_dwm",
+            description: "Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection W' = W - α d (dᵀ W)) with replay verification, fail-closed gate, and 1.58-bit patch summary.",
+            input: json!({ "type": "object", "properties": {
+                "tensor": tensor(),
+                "rows": { "type": "integer", "description": "optional matrix row count" },
+                "alpha": { "type": "number", "default": 0.5, "description": "projection strength in [0.0, 2.0]" },
+                "axis": { "type": "string", "enum": ["output", "input"], "default": "output" },
+                "group_size": { "type": "integer", "default": 128 },
+                "strict_release_gate": { "type": "boolean", "default": false, "description": "fail-closed without external behavioral redline evidence" }
+            }, "required": ["tensor"] }),
         },
         Tool {
             name: "ospop_lens",
@@ -139,6 +151,21 @@ fn call_tool(rt: &mut Runtime, name: &str, args: &Value) -> Result<Value, String
                 .unwrap_or(128) as usize,
             hadamard: args
                 .get("hadamard")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        },
+        "ospop_dwm" => Program::Dwm {
+            tensor: s("tensor", "layer.weight"),
+            rows: args.get("rows").and_then(Value::as_u64).map(|r| r as usize),
+            alpha: args.get("alpha").and_then(Value::as_f64).unwrap_or(0.5) as f32,
+            axis: DwmAxis::parse(&s("axis", "output"))?,
+            direction: None,
+            group_size: args
+                .get("group_size")
+                .and_then(Value::as_u64)
+                .unwrap_or(128) as usize,
+            strict_release_gate: args
+                .get("strict_release_gate")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         },
@@ -275,7 +302,7 @@ mod tests {
     #[test]
     fn catalog_matches_the_runtime() {
         let names: Vec<&str> = tools().iter().map(|t| t.name).collect();
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
         for t in &tools() {
             let mut args = json!({ "tensor": "layer.weight", "base_tensor": "layer.weight", "target_tensor": "layer.weight", "view": "ternary", "topic": "ternary", "root": "layer.weight", "lesson": "wp.ternary" });
             // A fresh session per tool: loading a file replaces the snapshot.

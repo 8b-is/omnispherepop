@@ -107,3 +107,27 @@ Inspired by *s³: Scaling Small Swarms* (`arXiv:2611.08615`), we trained `Qwen/Q
   - `ospop --file ospop_s3_marl_layer14.safetensors pack-delta --base layer14.o_proj.base --target layer14.o_proj.s3_marl --group-size 128 --out layer14_o_proj_s3_marl.ospop.safetensors`: `15,478 B` vs `262,144 B` F32 (**94.1% smaller vs F32, 88.2% vs FP16**), `energy_retained = 82.3%`, `patched_mse = 1.940e-10`, `round_trip = true`.
   - Multi-skill patch stacking (`apply-delta --patch layer14_o_proj_grpo.ospop.safetensors --patch layer14_o_proj_s3_marl.ospop.safetensors`): `stacked 2 patch(es) (30,956 B total), applied_delta_mse = 4.688e-9, ok = true`.
 - **Public dataset & portable patches:** `https://huggingface.co/datasets/eightb/omnispherepop-benchmarks`
+
+---
+
+## 6. `Qwen/Qwen3-1.7B` Live Dual-Skill Stacking (`W_base + Δ_math_1.58b + Δ_marl_1.58b`) & Information-Gain MARL
+
+To test **live end-to-end multi-skill patch stacking** on a newer architecture (`Qwen/Qwen3-1.7B`, 28 layers, `hidden=2048`, QK-Norm, `enable_thinking=False`), we trained two independent 1.58-bit `.ospop.safetensors` skill patches from the frozen FP16 base on a free Tesla T4 (`37.9 min` total, `0.00 CU`) — **Countdown Math Dr. GRPO** (`42 steps`) and **Information-Gain Shared-Board MARL** (`24 steps`, `N=2`, causal board-utility shaping) — and evaluated the full 2×2 single-patch + dual-stack matrix:
+
+| Model Configuration (`Qwen/Qwen3-1.7B`) | Countdown Acc (48) | 3-Num | 4-Num (0-shot) | `s3-maze` `N=4` Solve | `s3-maze` `N=6` Solve | `N=4` Steps |
+|---|---:|---:|---:|---:|---:|---:|
+| `FP16 Base` | 25.0% | 45.8% | 4.2% | 37.5% *(shared-board)* | — | 9.1 |
+| `FP16 Math Dr. GRPO` (dense) | 37.5% | 58.3% | 16.7% | — | — | — |
+| `FP16 InfoGain-MARL` (dense) | — | — | — | 54.2% *(N=2: 54.2%)* | — | 8.0 |
+| `Base + Δ_math_1.58b` *(Math-only patch)* | **33.3%** | **50.0%** | **16.7%** | 41.7% *(cross)* | — | 9.1 |
+| `Base + Δ_marl_1.58b` *(MARL-only patch)* | 31.2% *(cross)* | 54.2% | 8.3% | **50.0%** | **50.0%** | **8.0** |
+| **`DUAL-STACK: Base + Δ_math_1.58b + Δ_marl_1.58b`** | **33.3%** *(0.0 pp loss)* | **50.0%** | **16.7%** | **50.0%** *(0.0 pp loss)* | **50.0%** *(0.0 pp loss)* | **8.0** |
+
+**Key findings on `Qwen/Qwen3-1.7B`:**
+- **Literal `0.00 pp` dual-skill interference across BOTH tasks:** Stacking `Δ_math_1.58b + Δ_marl_1.58b` onto a single `Qwen3-1.7B` base reproduced **exact** single-patch Countdown accuracy (`33.3%`, `50.0%` 3-num, `16.7%` 4-num — **4× base zero-shot 4-num transfer**) AND **exact** single-patch `s3-maze` swarm performance (`50.0%` at `N=4` & `N=6`, `8.0` steps).
+- **Full 28-layer (196-matrix) patch orthogonality:** Measured across all 1.42B linear weights of `Qwen3-1.7B`, **`global cos(Δ_math_1.58b, Δ_marl_1.58b) = -0.00001`** (`mean |layer cos| = 0.00022`, `max |layer cos| = 0.00086`).
+- **Trit-flip anatomy:** Math RLVR flipped `0.044%` of trits (`0.00000%` direct sign flips, `83.0%` delta energy retained); Info-Gain MARL flipped `0.064%` (`0.00000%` sign flips, `82.1%` energy retained).
+- **Information-Gain MARL diagnostic:** Unlike flat post penalties that silenced Qwen2.5 (`0.0` posts/ep), Info-Gain MARL preserved verbal board usage (`15.5` posts/ep at `N=2`, `4.5` unique room alerts; `30.5` posts/ep at `N=4`) while boosting shared-board solve rate `37.5% → 54.2%` (`+16.7 pp`). With only `8/24` gradient updates having within-group reward variance on `N=2`, `causal_avoid` remained `0.00/ep` post-MARL (vs `1.83/ep` on base) — indicating higher rollout diversity (`G ≥ 6` or `N=3`) is needed to drive explicit causal dead-end avoidance.
+- **Direct Rust `ospop v1.3.0` triple-stack verification (Math RLVR + InfoGain MARL + Ablagent/DWMIP):**
+  - `ospop dwm --tensor layer14.o_proj.base --rows 256 --alpha 0.6 --out qwen3_layer14_o_proj_dwm.ospop.safetensors`: `attenuation 60.0%` (`1.58b patch 46.0%`), `rel_frob = 0.094`, `replay_ok = true`, `gate = eligible`, `authorization = not_granted`, `trit_flip = 3.758%` (`0` sign flips), `15,478 B`.
+  - `ospop apply-delta --tensor layer14.o_proj.base --patch qwen3_layer14_o_proj_math.ospop.safetensors --patch qwen3_layer14_o_proj_infogain_marl.ospop.safetensors --patch qwen3_layer14_o_proj_dwm.ospop.safetensors`: **`stacked 3 patch(es) (46,434 B total vs 262,144 B f32, 82.3% smaller for all 3 skills combined), ok = true`**.

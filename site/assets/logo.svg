@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Omnispherepop logo">
+  <title>Omnispherepop</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cc4ff"/>
+      <stop offset="1" stop-color="#56e0a0"/>
+    </linearGradient>
+  </defs>
+  <!-- Hexagon: one weight cell, the unit the whole project is about. -->
+  <path d="M128 12 234 70v116L128 244 22 186V70z" fill="#0b0d10" stroke="url(#g)" stroke-width="8"/>
+  <!-- 3x3 ternary grid: minus, zero, plus -->
+  <g stroke-width="0" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="40" font-weight="700">
+    <text x="86"  y="104" fill="#ff7a90">−</text>
+    <text x="128" y="104" fill="#3b444f">·</text>
+    <text x="170" y="104" fill="#56e0a0">+</text>
+    <text x="86"  y="152" fill="#3b444f">·</text>
+    <text x="128" y="152" fill="#56e0a0">+</text>
+    <text x="170" y="152" fill="#ff7a90">−</text>
+    <text x="86"  y="200" fill="#56e0a0">+</text>
+    <text x="128" y="200" fill="#ff7a90">−</text>
+    <text x="170" y="200" fill="#3b444f">·</text>
+  </g>
+  <!-- Ultra-edge: a set-to-set connection, the graph primitive. -->
+  <path d="M40 214 C 74 236, 182 236, 216 214" fill="none" stroke="url(#g)" stroke-width="6" stroke-linecap="round"/>
+</svg>

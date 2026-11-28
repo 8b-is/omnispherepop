@@ -13,10 +13,10 @@ authority on what is verified.
 ## Reach for the CLI or the MCP tools?
 
 Both run the same runtime. Use the CLI when you want to see numbers yourself; use
-the MCP tools when you are an agent driving a session. The MCP server exposes nine
+the MCP tools when you are an agent driving a session. The MCP server exposes twelve
 tools: `ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`,
-`ospop_quantize`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`,
-`ospop_learn`.
+`ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`,
+`ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
 
 ## Measure before you describe
 

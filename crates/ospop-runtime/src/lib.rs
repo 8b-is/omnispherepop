@@ -3,13 +3,17 @@
 
 use ospop_academy::{self, Lesson};
 use ospop_core::{
-    delta, hadamard, quantize,
+    delta,
+    dwm::{self, BoundDirection, DirectionAxis, DwmGatePolicy},
+    hadamard, quantize,
     snapshot::{Edit, Snapshot},
     ternary::{self, Trit},
     ultragraph,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+
+pub use ospop_core::dwm::DirectionAxis as DwmAxis;
 
 /// Calibration rule. `Ternary` is Δ = threshold ?? 0.7·mean|w| per group.
 /// `Qdelta` is the ultra-graph A6P rule from the `zerocpu` submodule.
@@ -53,6 +57,21 @@ pub enum Program {
         target_tensor: String,
         group_size: usize,
         hadamard: bool,
+    },
+    /// Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection)
+    /// with replay verification, fail-closed policy gate, and 1.58-bit delta patch summary.
+    Dwm {
+        tensor: String,
+        /// Optional matrix row count; if omitted, uses `isqrt(len)` when square or factor <= 64.
+        rows: Option<usize>,
+        /// Projection strength in `[0.0, 2.0]` (`1.0` removes 100% along the bound direction).
+        alpha: f32,
+        axis: DirectionAxis,
+        /// Optional explicit direction vector (if None, extracts deterministic dominant singular axis).
+        direction: Option<Vec<f32>>,
+        group_size: usize,
+        /// Enforce Ablagent's fail-closed release gate (blocks without external behavioral redlines).
+        strict_release_gate: bool,
     },
     /// Structural view of one tensor slice.
     Lens { tensor: String, view: LensView },
@@ -201,6 +220,27 @@ impl Runtime {
             "applied_delta_mse": delta_l2_mean,
             "stacked_ok": true,
         }))
+    }
+
+    /// Encode a DWM rank-one directional intervention into portable `.ospop.safetensors` bytes.
+    pub fn dwm_pack_delta_bytes(
+        &self,
+        tensor: &str,
+        rows: Option<usize>,
+        alpha: f32,
+        axis: DirectionAxis,
+        direction: Option<&[f32]>,
+        group_size: usize,
+    ) -> Result<Vec<u8>, String> {
+        let base_w = self.tensor(tensor)?;
+        let shape = infer_matrix_shape(base_w.len(), rows)?;
+        let dir = match direction {
+            Some(v) => BoundDirection::bind(tensor, shape, axis, v, "explicit.vector.v0")?,
+            None => BoundDirection::from_dominant_singular(tensor, base_w, shape, axis)?,
+        };
+        let modified = dwm::project_out_direction(base_w, &dir, alpha)?;
+        let patch = delta::encode_delta(tensor, base_w, &modified, group_size, false)?;
+        delta::write_delta_safetensors(&patch)
     }
 
     pub fn execute(&mut self, program: &Program) -> Result<Value, String> {
@@ -504,6 +544,72 @@ impl Runtime {
                     "round_trip_ok": decoded == patch,
                 }))
             }
+            Program::Dwm {
+                tensor,
+                rows,
+                alpha,
+                axis,
+                direction,
+                group_size,
+                strict_release_gate,
+            } => {
+                let base_w = self.tensor(tensor)?;
+                let shape = infer_matrix_shape(base_w.len(), *rows)?;
+                let dir = match direction {
+                    Some(v) => BoundDirection::bind(tensor, shape, *axis, v, "explicit.vector.v0")?,
+                    None => BoundDirection::from_dominant_singular(tensor, base_w, shape, *axis)?,
+                };
+                let policy = DwmGatePolicy {
+                    require_external_eval: *strict_release_gate,
+                    ..DwmGatePolicy::default()
+                };
+                let (modified, receipt) =
+                    dwm::execute_dwm(base_w, &dir, *alpha, *group_size, policy)?;
+                let patch = delta::encode_delta(tensor, base_w, &modified, *group_size, false)?;
+                let bytes = delta::write_delta_safetensors(&patch)?;
+                let decoded = delta::read_delta_safetensors(&bytes)?;
+                let applied = delta::apply_delta(base_w, &decoded)?;
+                let post_158_norm = dwm::directional_projection_norm(&applied, &dir);
+                let post_158_attenuation = if receipt.directional_norm_before > 1e-12 {
+                    1.0 - (post_158_norm / receipt.directional_norm_before)
+                } else {
+                    0.0
+                };
+                Ok(json!({
+                    "op": "dwm",
+                    "schema_version": receipt.schema_version,
+                    "algorithm_id": receipt.algorithm_id,
+                    "tensor": receipt.tensor_name,
+                    "shape": receipt.shape,
+                    "axis": receipt.axis.as_str(),
+                    "alpha": receipt.alpha,
+                    "direction_source": receipt.direction_source,
+                    "direction_digest": receipt.direction_digest,
+                    "base_digest": receipt.base_digest,
+                    "candidate_digest": receipt.candidate_digest,
+                    "directional_norm_before": receipt.directional_norm_before,
+                    "directional_norm_after": receipt.directional_norm_after,
+                    "directional_attenuation": receipt.directional_attenuation,
+                    "post_158b_attenuation": post_158_attenuation,
+                    "rel_frobenius_delta": receipt.rel_frobenius_delta,
+                    "replay_ok": receipt.replay_ok,
+                    "replay_max_abs_err": receipt.replay_max_abs_err,
+                    "trit_flip_rate": receipt.trit_anatomy.flip_rate,
+                    "trit_sign_flips": receipt.trit_anatomy.sign_flips,
+                    "delta_artifact_bytes": bytes.len(),
+                    "delta_round_trip_ok": decoded == patch,
+                    "decision": {
+                        "schema_version": receipt.decision.schema_version,
+                        "status": receipt.decision.status,
+                        "authorization": receipt.decision.authorization,
+                        "gates": receipt.decision.gates.iter().map(|g| json!({
+                            "gate": g.gate,
+                            "outcome": g.outcome,
+                            "detail": g.detail,
+                        })).collect::<Vec<_>>(),
+                    },
+                }))
+            }
             Program::Lens { tensor, view } => {
                 let weights = self.tensor(tensor)?;
                 match view {
@@ -688,7 +794,7 @@ impl Runtime {
                     "quantization" | "ptq" => Some("wp.quantization"),
                     "ultragraph" | "ultra-edges" => Some("dl.attention"),
                     "omnigraph" | "omnigraph-ir" => Some("dl.layers"),
-                    "delta" | "diff" => Some("wp.diff"),
+                    "delta" | "diff" | "dwm" | "dwmip" | "abliteration" => Some("wp.diff"),
                     "prune" | "pruning" | "sparsity" => Some("wp.pruning"),
                     "academy" | "eli5" | "why" => Some("found.tensor"),
                     "agents" | "mcp" => Some("sys.agents"),
@@ -712,6 +818,25 @@ impl Runtime {
 
 /// Re-exported so adapters can report edits without depending on core types.
 pub type PatchEdit = Edit;
+
+fn infer_matrix_shape(len: usize, explicit_rows: Option<usize>) -> Result<[usize; 2], String> {
+    if len == 0 {
+        return Err("DWM requires a non-empty tensor".into());
+    }
+    if let Some(r) = explicit_rows {
+        if r == 0 || len % r != 0 {
+            return Err(format!("rows {r} does not divide tensor length {len}"));
+        }
+        return Ok([r, len / r]);
+    }
+    let root = (len as f64).sqrt() as usize;
+    for r in (1..=root).rev() {
+        if len % r == 0 {
+            return Ok([r, len / r]);
+        }
+    }
+    Ok([1, len])
+}
 
 #[cfg(test)]
 mod tests {

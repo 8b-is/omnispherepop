@@ -54,6 +54,16 @@ fn tools() -> Vec<Tool> {
             }, "required": ["base_tensor", "target_tensor"] }),
         },
         Tool {
+            name: "ospop_pack_delta",
+            description: "Encode target - base into a portable .ospop.safetensors 5-trit delta patch and verify round-trip + energy retention.",
+            input: json!({ "type": "object", "properties": {
+                "base_tensor": tensor(),
+                "target_tensor": tensor(),
+                "group_size": { "type": "integer", "default": 128 },
+                "hadamard": { "type": "boolean", "default": false }
+            }, "required": ["base_tensor", "target_tensor"] }),
+        },
+        Tool {
             name: "ospop_lens",
             description: "Render one tensor through a view: ternary, heatmap, graph, diff, sparsity-histogram.",
             input: json!({ "type": "object", "properties": { "tensor": tensor(), "view": { "type": "string", "enum": ["ternary", "heatmap", "graph", "diff", "sparsity-histogram"] } }, "required": ["tensor", "view"] }),
@@ -109,6 +119,18 @@ fn call_tool(rt: &mut Runtime, name: &str, args: &Value) -> Result<Value, String
                 .map(|r| r as usize),
         },
         "ospop_trit_diff" => Program::TritDiff {
+            base_tensor: s("base_tensor", "layer.weight"),
+            target_tensor: s("target_tensor", "layer.weight"),
+            group_size: args
+                .get("group_size")
+                .and_then(Value::as_u64)
+                .unwrap_or(128) as usize,
+            hadamard: args
+                .get("hadamard")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        },
+        "ospop_pack_delta" => Program::PackDelta {
             base_tensor: s("base_tensor", "layer.weight"),
             target_tensor: s("target_tensor", "layer.weight"),
             group_size: args
@@ -253,7 +275,7 @@ mod tests {
     #[test]
     fn catalog_matches_the_runtime() {
         let names: Vec<&str> = tools().iter().map(|t| t.name).collect();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 11);
         for t in &tools() {
             let mut args = json!({ "tensor": "layer.weight", "base_tensor": "layer.weight", "target_tensor": "layer.weight", "view": "ternary", "topic": "ternary", "root": "layer.weight", "lesson": "wp.ternary" });
             // A fresh session per tool: loading a file replaces the snapshot.

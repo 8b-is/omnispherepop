@@ -16,10 +16,11 @@ here only with a command behind it.
 | real checkpoint numbers | `ospop --file examples/tiny-gpt2.safetensors --json quantize --group-size 32` | 3072 values, 768 B vs 12288 B, sparsity 0.425, mse 7.32e-05 (rmse 0.0086) |
 | ultra-graph submodule | `cargo test -p ospop-core` | zerocpu pack5/qdelta/dot paths pass, incl. scalar cross-check |
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
-| MCP server | `ospop-mcp` stdio handshake | 10 tools, `tools/call` succeeded |
+| MCP server | `ospop-mcp` stdio handshake | 11 tools, `tools/call` succeeded |
 | Walsh-Hadamard PTQ (1D & 2D) | `ospop quantize --hadamard --json` & `--hadamard-2d` | `hadamard_orthogonal_ok: true` for both `1d` (`W H`) and `2d` (`H_L W H_R`), verified on Qwen2.5-1.5B |
 | RLVR trit-diff & 1.58b patch | `ospop trit-diff --json` | measures `flip_rate`, `sign_flips`, 1.58b `delta_packed5_bytes`, and `delta_energy_retained` |
-| Qwen2.5-1.5B Colab T4 benchmarks | see `docs/BENCHMARKS.md` | Hadamard PTQ (−40.6% KL full / 13× at `k=8/28`), 1.58b GRPO diff (`25.0%` vs `20.8%` FP16 GRPO) |
+| Portable `.ospop.safetensors` delta | `ospop pack-delta` & `ospop apply-delta` | `15,478 B` vs `262,144 B` f32 (`94.1%` smaller, `81.8%` energy retained, `round_trip_ok: true`) |
+| Qwen2.5-1.5B Colab T4 benchmarks | see `docs/BENCHMARKS.md` | SmoothQuant+Had1 (`2.944` vs `11.757` 28/28 KL, 4× lower), 1.58b GRPO diff (`25.0%` vs `20.8%` FP16 GRPO) |
 | browser kernel parity | `node scripts/check-parity.mjs` | sparsity exact at group 32/128/256, mse within 1e-3 |
 | site generation | `bash scripts/build-site.sh` | 17 lesson pages + index |
 | identity drift | `bash scripts/sync-owners.sh --check` | ok (3 owners, MIT OR Apache-2.0) |

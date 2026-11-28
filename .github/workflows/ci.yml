@@ -77,10 +77,10 @@ jobs:
           import json
           msgs = [json.loads(l) for l in open('/tmp/mcp.jsonl') if l.strip()]
           tools = next(m for m in msgs if m.get('id') == 2)
-          assert len(tools['result']['tools']) == 10, tools
+          assert len(tools['result']['tools']) == 11, tools
           call = next(m for m in msgs if m.get('id') == 3)
           assert not call['result'].get('isError'), call
-          print('mcp ok: 10 tools, call succeeded')
+          print('mcp ok: 11 tools, call succeeded')
           PY
 
   site:

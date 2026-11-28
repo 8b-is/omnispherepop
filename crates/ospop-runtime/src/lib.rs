@@ -3,7 +3,7 @@
 
 use ospop_academy::{self, Lesson};
 use ospop_core::{
-    hadamard, quantize,
+    delta, hadamard, quantize,
     snapshot::{Edit, Snapshot},
     ternary::{self, Trit},
     ultragraph,
@@ -41,6 +41,14 @@ pub enum Program {
     /// Compare two tensors in the snapshot through the ternary lens:
     /// trit-flip anatomy (`0 <-> ±1`, `+1 <-> -1`) plus 1.58-bit ternary delta compression.
     TritDiff {
+        base_tensor: String,
+        target_tensor: String,
+        group_size: usize,
+        hadamard: bool,
+    },
+    /// Serialize `target - base` into a portable `.ospop.safetensors` 5-trit delta patch
+    /// and verify read-back + stack application round-trip.
+    PackDelta {
         base_tensor: String,
         target_tensor: String,
         group_size: usize,
@@ -148,6 +156,51 @@ impl Runtime {
             .get(name)
             .map(Vec::as_slice)
             .ok_or_else(|| format!("unknown tensor {name}"))
+    }
+
+    /// Encode `target - base` into portable `.ospop.safetensors` bytes for file export.
+    pub fn pack_delta_bytes(
+        &self,
+        base_tensor: &str,
+        target_tensor: &str,
+        group_size: usize,
+        use_hadamard: bool,
+    ) -> Result<Vec<u8>, String> {
+        let base_w = self.tensor(base_tensor)?;
+        let target_w = self.tensor(target_tensor)?;
+        let patch = delta::encode_delta(base_tensor, base_w, target_w, group_size, use_hadamard)?;
+        delta::write_delta_safetensors(&patch)
+    }
+
+    /// Apply one or more `.ospop.safetensors` delta patches onto a named tensor and report stats.
+    pub fn apply_delta_bytes(
+        &self,
+        base_tensor: &str,
+        patch_files: &[&[u8]],
+    ) -> Result<Value, String> {
+        let base_w = self.tensor(base_tensor)?;
+        let mut patches = Vec::with_capacity(patch_files.len());
+        let mut total_patch_bytes = 0usize;
+        for &raw in patch_files {
+            total_patch_bytes += raw.len();
+            patches.push(delta::read_delta_safetensors(raw)?);
+        }
+        let stacked = delta::stack_deltas(base_w, &patches)?;
+        let delta_l2_mean = stacked
+            .iter()
+            .zip(base_w)
+            .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+            .sum::<f64>()
+            / base_w.len() as f64;
+        Ok(json!({
+            "op": "apply_delta",
+            "tensor": base_tensor,
+            "patches_stacked": patches.len(),
+            "patch_bytes": total_patch_bytes,
+            "values": stacked.len(),
+            "applied_delta_mse": delta_l2_mean,
+            "stacked_ok": true,
+        }))
     }
 
     pub fn execute(&mut self, program: &Program) -> Result<Value, String> {
@@ -397,6 +450,58 @@ impl Runtime {
                     "delta_float_bytes": patch_res.delta_trits.len() * 4,
                     "delta_packed_bytes": ternary::pack(&patch_res.delta_trits).len(),
                     "delta_packed5_bytes": ultragraph::pack5_trits(&patch_res.delta_trits).len(),
+                }))
+            }
+            Program::PackDelta {
+                base_tensor,
+                target_tensor,
+                group_size,
+                hadamard: use_hadamard,
+            } => {
+                let base_w = self.tensor(base_tensor)?;
+                let target_w = self.tensor(target_tensor)?;
+                let patch =
+                    delta::encode_delta(base_tensor, base_w, target_w, *group_size, *use_hadamard)?;
+                let bytes = delta::write_delta_safetensors(&patch)?;
+                let decoded = delta::read_delta_safetensors(&bytes)?;
+                let applied = delta::apply_delta(base_w, &decoded)?;
+
+                let n = base_w.len() as f64;
+                let raw_delta_mse = target_w
+                    .iter()
+                    .zip(base_w)
+                    .map(|(t, b)| (f64::from(*t) - f64::from(*b)).powi(2))
+                    .sum::<f64>()
+                    / n;
+                let patched_mse = target_w
+                    .iter()
+                    .zip(&applied)
+                    .map(|(t, a)| (f64::from(*t) - f64::from(*a)).powi(2))
+                    .sum::<f64>()
+                    / n;
+                let energy_retained = if raw_delta_mse > 0.0 {
+                    (1.0 - patched_mse / raw_delta_mse).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let float_bytes = base_w.len() * 4;
+                Ok(json!({
+                    "op": "pack_delta",
+                    "format": delta::DELTA_FORMAT_V1,
+                    "base_tensor": base_tensor,
+                    "target_tensor": target_tensor,
+                    "group_size": group_size,
+                    "hadamard": use_hadamard,
+                    "values": base_w.len(),
+                    "groups": patch.scales.len(),
+                    "artifact_bytes": bytes.len(),
+                    "float_bytes": float_bytes,
+                    "fp16_bytes": base_w.len() * 2,
+                    "compression_vs_f32": 1.0 - (bytes.len() as f64 / float_bytes as f64),
+                    "compression_vs_fp16": 1.0 - (bytes.len() as f64 / (base_w.len() * 2) as f64),
+                    "patched_mse_vs_target": patched_mse,
+                    "energy_retained": energy_retained,
+                    "round_trip_ok": decoded == patch,
                 }))
             }
             Program::Lens { tensor, view } => {
@@ -695,6 +800,18 @@ mod tests {
         assert!(
             v["delta_packed5_bytes"].as_u64().unwrap() < v["delta_float_bytes"].as_u64().unwrap()
         );
+
+        let p = r
+            .execute(&Program::PackDelta {
+                base_tensor: "layer.weight".into(),
+                target_tensor: "layer.weight".into(),
+                group_size: 128,
+                hadamard: true,
+            })
+            .unwrap();
+        assert_eq!(p["round_trip_ok"], true);
+        assert_eq!(p["format"], "ospop.delta.pack5.v1");
+        assert!(p["artifact_bytes"].as_u64().unwrap() < p["float_bytes"].as_u64().unwrap());
     }
 
     #[test]

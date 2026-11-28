@@ -41,7 +41,9 @@ when they disagree.
   unsupported dtypes, overlapping ranges, and non-finite payloads.
 - A committed real checkpoint, `examples/tiny-gpt2.safetensors`, used by tests, plus
   empirical `Qwen/Qwen2.5-1.5B-Instruct` Colab T4 benchmarks in `docs/BENCHMARKS.md`.
-- MCP server over stdio with ten tools; ACP, desktop, and WASM are not built.
+- Portable `.ospop.safetensors` 1.58-bit 5-trit delta writer & stacker
+  (`ospop pack-delta`, `ospop apply-delta`, `ospop_pack_delta`).
+- MCP server over stdio with eleven tools; ACP, desktop, and WASM are not built.
 - A static site with a browser reference kernel that is parity-checked against Rust.
 
 ## Not available
@@ -52,10 +54,10 @@ ACP endpoint, no GGUF reader, and no large trained weights committed to git.
 
 ## Machine-readable entry points
 
-- MCP: run `ospop-mcp` and speak JSON-RPC over stdio. `tools/list` returns ten
+- MCP: run `ospop-mcp` and speak JSON-RPC over stdio. `tools/list` returns eleven
   tools: `ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`,
-  `ospop_quantize`, `ospop_trit_diff`, `ospop_lens`, `ospop_prune`, `ospop_diff`,
-  `ospop_explain`, `ospop_learn`.
+  `ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_lens`,
+  `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
 - CLI: every command has a `--json` form; parse it instead of the text output.
   `ospop learn --json` returns the whole curriculum with checkpoints.
 - Agent plugin: `agent-plugin/` contains a plugin manifest, MCP wiring, and skills

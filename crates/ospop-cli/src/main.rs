@@ -72,6 +72,29 @@ enum Command {
         #[arg(long)]
         hadamard: bool,
     },
+    /// Serialize `target - base` into a portable `.ospop.safetensors` 5-trit delta file.
+    PackDelta {
+        #[arg(long, default_value = "layer.weight")]
+        base: String,
+        #[arg(long, default_value = "layer.weight")]
+        target: String,
+        #[arg(long, default_value_t = 128)]
+        group_size: usize,
+        /// Apply 1-sided Walsh-Hadamard pre-rotation before encoding the 5-trit delta.
+        #[arg(long)]
+        hadamard: bool,
+        /// Optional output path (e.g. `grpo.ospop.safetensors`) to write the packed patch.
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+    },
+    /// Stack one or more `.ospop.safetensors` 1.58-bit delta patches onto a base tensor.
+    ApplyDelta {
+        #[arg(long, default_value = "layer.weight")]
+        tensor: String,
+        /// One or more `.ospop.safetensors` delta files to stack in order.
+        #[arg(long = "patch", required = true, value_name = "PATH")]
+        patches: Vec<PathBuf>,
+    },
     /// Render one tensor through a view.
     Lens {
         #[arg(long, default_value = "layer.weight")]
@@ -222,6 +245,46 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             if eli5 {
                 let _ = writeln!(out, "\nELI5: this is one slice of the model seen through one lens; same weights, different question.");
             }
+        }
+        "pack_delta" => {
+            let _ = writeln!(
+                out,
+                "pack-delta {} -> {} ({}, group {}{}): {} B vs {} B f32 ({:.1}% smaller vs f32, {:.1}% vs fp16)",
+                value["base_tensor"].as_str().unwrap_or("?"),
+                value["target_tensor"].as_str().unwrap_or("?"),
+                value["format"].as_str().unwrap_or("?"),
+                value["group_size"].as_u64().unwrap_or(0),
+                if value["hadamard"] == true {
+                    ", hadamard"
+                } else {
+                    ""
+                },
+                value["artifact_bytes"].as_u64().unwrap_or(0),
+                value["float_bytes"].as_u64().unwrap_or(0),
+                value["compression_vs_f32"].as_f64().unwrap_or(0.0) * 100.0,
+                value["compression_vs_fp16"].as_f64().unwrap_or(0.0) * 100.0
+            );
+            let _ = writeln!(
+                out,
+                "energy_retained {:.1}%  patched_mse {:.3e}  round_trip {}",
+                value["energy_retained"].as_f64().unwrap_or(0.0) * 100.0,
+                value["patched_mse_vs_target"].as_f64().unwrap_or(0.0),
+                value["round_trip_ok"]
+            );
+            if let Some(p) = value.get("written_path").and_then(|v| v.as_str()) {
+                let _ = writeln!(out, "wrote {p}");
+            }
+        }
+        "apply_delta" => {
+            let _ = writeln!(
+                out,
+                "apply-delta {}: stacked {} patch(es) ({} B total)  applied_delta_mse {:.3e}  ok={}",
+                value["tensor"].as_str().unwrap_or("?"),
+                value["patches_stacked"].as_u64().unwrap_or(0),
+                value["patch_bytes"].as_u64().unwrap_or(0),
+                value["applied_delta_mse"].as_f64().unwrap_or(0.0),
+                value["stacked_ok"]
+            );
         }
         "trit_diff" => {
             let _ = writeln!(
@@ -401,6 +464,52 @@ fn run() -> Result<(), String> {
             },
             None,
         ),
+        Command::PackDelta {
+            base,
+            target,
+            group_size,
+            hadamard,
+            out,
+        } => {
+            let mut value = rt.execute(&Program::PackDelta {
+                base_tensor: base.clone(),
+                target_tensor: target.clone(),
+                group_size,
+                hadamard,
+            })?;
+            if let Some(out_path) = out {
+                let bytes = rt.pack_delta_bytes(&base, &target, group_size, hadamard)?;
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("{}: {e}", out_path.display()))?;
+                value["written_path"] = serde_json::json!(out_path.display().to_string());
+            }
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                print_human(&value, cli.eli5)?;
+            }
+            return Ok(());
+        }
+        Command::ApplyDelta { tensor, patches } => {
+            let mut raw_bufs = Vec::with_capacity(patches.len());
+            for p in &patches {
+                raw_bufs.push(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?);
+            }
+            let refs: Vec<&[u8]> = raw_bufs.iter().map(Vec::as_slice).collect();
+            let value = rt.apply_delta_bytes(&tensor, &refs)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                print_human(&value, cli.eli5)?;
+            }
+            return Ok(());
+        }
         Command::Lens { tensor, view } => {
             let view = LensView::parse(&view).ok_or_else(|| format!("unknown view {view}"))?;
             (Program::Lens { tensor, view }, None)

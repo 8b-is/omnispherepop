@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-label="A float32 weight matrix becoming ternary trits">
+  <title>Float32 weights become ternary trits</title>
+  <style>
+    .lbl { font-family: ui-monospace, Menlo, monospace; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; fill: #97a3b0; }
+    .num { font-family: ui-monospace, Menlo, monospace; font-size: 17px; }
+    .neg { fill: #ff7a90; } .zero { fill: #3b444f; } .pos { fill: #56e0a0; }
+    .cell { fill: #12161b; stroke: #1d232b; }
+  </style>
+
+  <!-- Left: float32 matrix -->
+  <text class="lbl" x="24" y="34">float32 · 32 bits each</text>
+  <g>
+    <g class="cell"><rect x="24" y="52" width="66" height="34" rx="5"/><rect x="24" y="92" width="66" height="34" rx="5"/><rect x="24" y="132" width="66" height="34" rx="5"/><rect x="24" y="172" width="66" height="34" rx="5"/></g>
+    <g class="num" fill="#c6d0da">
+      <text x="36" y="74">0.0142</text><text x="36" y="114">−0.0871</text><text x="36" y="154">0.0031</text><text x="36" y="194">−0.0009</text>
+    </g>
+  </g>
+
+  <!-- Middle: the arrow and the threshold rule -->
+  <text class="lbl" x="290" y="34">threshold Δ = 0.7 · mean|w|</text>
+  <path d="M240 130 H 330" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/>
+  <path d="M330 130 l -12 -7 v 14 z" fill="#7cc4ff"/>
+  <text class="num" x="248" y="164" fill="#97a3b0">per group of 128</text>
+  <text class="num" x="248" y="186" fill="#97a3b0">scale α = mean|survivors|</text>
+
+  <!-- Right: ternary trits, 2 bits each -->
+  <text class="lbl" x="470" y="34">ternary · 2 bits each</text>
+  <g font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="700" text-anchor="middle">
+    <g><rect class="cell" x="470" y="52" width="48" height="34" rx="5"/><text class="pos" x="494" y="77">+</text></g>
+    <g><rect class="cell" x="524" y="52" width="48" height="34" rx="5"/><text class="neg" x="548" y="77">−</text></g>
+    <g><rect class="cell" x="578" y="52" width="48" height="34" rx="5"/><text class="zero" x="602" y="77">·</text></g>
+    <g><rect class="cell" x="632" y="52" width="48" height="34" rx="5"/><text class="zero" x="656" y="77">·</text></g>
+  </g>
+  <text class="num" x="470" y="114" fill="#97a3b0">packed 4 per byte, or 5 per byte (1.6 bits)</text>
+  <text class="num" x="470" y="140" fill="#c6d0da">reconstructed: α·q</text>
+
+  <!-- Bottom: the measured result, not an illustration -->
+  <g font-family="ui-monospace, Menlo, monospace" font-size="17">
+    <text class="num" x="24" y="248" fill="#7cc4ff">measured on examples/tiny-gpt2.safetensors</text>
+    <text class="num" x="24" y="272" fill="#e7ecf1">768 bytes vs 12288 float bytes · 93.8% smaller · rmse 0.0086</text>
+  </g>
+</svg>

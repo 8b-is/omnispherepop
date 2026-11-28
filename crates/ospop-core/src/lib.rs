@@ -5,6 +5,7 @@ pub mod delta;
 pub mod dwm;
 pub mod graph;
 pub mod hadamard;
+pub mod loopkit;
 pub mod quantize;
 pub mod safetensors;
 pub mod snapshot;

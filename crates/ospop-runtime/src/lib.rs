@@ -5,7 +5,9 @@ use ospop_academy::{self, Lesson};
 use ospop_core::{
     anyrate, delta,
     dwm::{self, BoundDirection, DirectionAxis, DwmGatePolicy},
-    hadamard, quantize,
+    hadamard,
+    loopkit::{self, LoopGoal},
+    quantize,
     snapshot::{Edit, Snapshot},
     ternary::{self, Trit},
     ultragraph,
@@ -14,6 +16,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub use ospop_core::dwm::DirectionAxis as DwmAxis;
+pub use ospop_core::loopkit::LoopGoal as RatchetGoal;
 
 /// Calibration rule. `Ternary` is Δ = threshold ?? 0.7·mean|w| per group.
 /// `Qdelta` is the ultra-graph A6P rule from the `zerocpu` submodule.
@@ -80,6 +83,16 @@ pub enum Program {
         group_size: usize,
         /// Enforce Ablagent's fail-closed release gate (blocks without external behavioral redlines).
         strict_release_gate: bool,
+    },
+    /// Autonomous Karpathy Ratchet Loop (`autoresearch` + `llm-wiki` graph + `llm-belie-fs` Grimoire):
+    /// searches quantization or DWM hypotheses, freezes passing frontier nodes, records dead-ends.
+    Loop {
+        goal: LoopGoal,
+        tensor: String,
+        rows: Option<usize>,
+        axis: DirectionAxis,
+        group_size: usize,
+        budget: usize,
     },
     /// Structural view of one tensor slice.
     Lens { tensor: String, view: LensView },
@@ -690,6 +703,79 @@ impl Runtime {
                     },
                 }))
             }
+            Program::Loop {
+                goal,
+                tensor,
+                rows,
+                axis,
+                group_size,
+                budget,
+            } => {
+                let weights = self.tensor(tensor)?;
+                let report = match goal {
+                    LoopGoal::Quantize => {
+                        loopkit::run_quantize_ratchet(tensor, weights, *group_size, *budget)?
+                    }
+                    LoopGoal::Dwm => {
+                        let shape = infer_matrix_shape(weights.len(), *rows)?;
+                        loopkit::run_dwm_ratchet(
+                            tensor,
+                            weights,
+                            shape,
+                            *axis,
+                            *group_size,
+                            *budget,
+                        )?
+                    }
+                };
+                Ok(json!({
+                    "op": "loop",
+                    "schema_version": report.schema_version,
+                    "goal": report.goal.as_str(),
+                    "tensor": report.tensor,
+                    "budget": report.budget,
+                    "steps_executed": report.steps_executed,
+                    "kept_count": report.kept_count,
+                    "reverted_count": report.reverted_count,
+                    "blocked_count": report.blocked_count,
+                    "exited_early_reason": report.exited_early_reason,
+                    "best_node_id": report.best_node_id,
+                    "best_hypothesis": report.best_hypothesis,
+                    "best_metric_name": report.best_metric_name,
+                    "best_metric": report.best_metric,
+                    "lineage": report.lineage,
+                    "ledger": report.ledger.iter().map(|s| json!({
+                        "step": s.step,
+                        "node_id": s.node_id,
+                        "parent_id": s.parent_id,
+                        "hypothesis": s.hypothesis,
+                        "metric_name": s.metric_name,
+                        "metric_before": s.metric_before,
+                        "metric_after": s.metric_after,
+                        "verdict": s.verdict.as_str(),
+                        "reason": s.reason,
+                        "artifact_digest": s.artifact_digest,
+                        "frozen": s.frozen,
+                    })).collect::<Vec<_>>(),
+                    "graph": {
+                        "nodes": report.graph.nodes.iter().map(|n| json!({
+                            "id": n.id,
+                            "kind": n.kind,
+                            "title": n.title,
+                            "metric": n.metric,
+                            "digest": n.digest,
+                            "frozen": n.frozen,
+                            "links": n.links,
+                        })).collect::<Vec<_>>(),
+                        "edges": report.graph.edges.iter().map(|e| json!({
+                            "from": e.from,
+                            "to": e.to,
+                            "relation": e.relation,
+                        })).collect::<Vec<_>>(),
+                    },
+                    "wiki_markdown": report.wiki_markdown,
+                }))
+            }
             Program::Lens { tensor, view } => {
                 let weights = self.tensor(tensor)?;
                 match view {
@@ -877,7 +963,9 @@ impl Runtime {
                     "delta" | "diff" | "dwm" | "dwmip" | "abliteration" => Some("wp.diff"),
                     "prune" | "pruning" | "sparsity" => Some("wp.pruning"),
                     "academy" | "eli5" | "why" => Some("found.tensor"),
-                    "agents" | "mcp" => Some("sys.agents"),
+                    "agents" | "mcp" | "loopkit" | "loop" | "ratchet" | "grimoire" => {
+                        Some("sys.agents")
+                    }
                     _ => ospop_academy::lesson(topic).map(|l| l.id),
                 };
                 let id = aliases.ok_or_else(|| format!("unknown topic {topic}"))?;
@@ -1065,6 +1153,42 @@ mod tests {
                 topic: "nope".into()
             })
             .is_err());
+    }
+
+    #[test]
+    fn loop_ratchet_executes_quantize_and_dwm_goals() {
+        let mut r = rt();
+        let q = r
+            .execute(&Program::Loop {
+                goal: LoopGoal::Quantize,
+                tensor: "layer.weight".into(),
+                rows: None,
+                axis: DirectionAxis::Output,
+                group_size: 128,
+                budget: 6,
+            })
+            .unwrap();
+        assert_eq!(q["op"], "loop");
+        assert_eq!(q["goal"], "quantize");
+        assert!(q["kept_count"].as_u64().unwrap() >= 2);
+        assert!(q["wiki_markdown"]
+            .as_str()
+            .unwrap()
+            .contains("[[node-0-baseline]]"));
+
+        let d = r
+            .execute(&Program::Loop {
+                goal: LoopGoal::Dwm,
+                tensor: "layer.weight".into(),
+                rows: Some(16),
+                axis: DirectionAxis::Output,
+                group_size: 128,
+                budget: 5,
+            })
+            .unwrap();
+        assert_eq!(d["op"], "loop");
+        assert_eq!(d["goal"], "dwm");
+        assert_eq!(d["steps_executed"], 5);
     }
 
     #[test]

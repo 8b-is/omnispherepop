@@ -1,12 +1,12 @@
 ---
 name: omnispherepop
-description: Weight programming for humans and agents — 1.58-bit ternary quantization, 1D/2D Walsh-Hadamard pre-rotation, RLVR/MARL trit-diff anatomy, portable .ospop.safetensors delta stacking, and Ablagent/DWMIP evidence-first directional weight modification via ospop CLI and ospop-mcp (12 tools).
+description: Weight programming for humans and agents — 1.58-bit ternary quantization, Any-Rate progressive planes, 1D/2D Walsh-Hadamard pre-rotation, RLVR/MARL trit-diff anatomy, JNSP stackable .ospop.safetensors deltas, Ablagent/DWMIP directional weight modification, and LoopKit ratchet/wiki graphs via ospop CLI and ospop-mcp (14 tools).
 license: MIT OR Apache-2.0
 ---
 
 # Omnispherepop (`ospop`) Agent Skill
 
-Omnispherepop treats neural network weights as inspectable, diffable, reversible source code. Every surface (`ospop` CLI, `ospop-mcp` 12-tool stdio server, browser sandbox) executes the same zero-unsafe Rust `Program` / `Runtime::execute` kernel.
+Omnispherepop treats neural network weights as inspectable, diffable, reversible source code. Every surface (`ospop` CLI, `ospop-mcp` 14-tool stdio server, browser sandbox) executes the same zero-unsafe Rust `Program` / `Runtime::execute` kernel.
 
 ## Install
 
@@ -36,8 +36,8 @@ Add to Claude Code, OpenCode, Cursor, or any MCP client:
 }
 ```
 
-### 13 MCP Tools
-`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_any_rate`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
+### 14 MCP Tools
+`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_any_rate`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_loop`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
 
 ## Harness → Loop → Graph Operating Rules
 
@@ -65,4 +65,8 @@ ospop --file ckpt.safetensors apply-delta --tensor layer14.o_proj.base --patch m
 # 5. Evidence-first Directional Weight Modification (Ablagent / DWMIP) + 1.58b patch export
 ospop --file model.safetensors dwm --tensor layer14.o_proj.base --rows 256 --alpha 0.6 --out dwm.ospop.safetensors
 ospop --file model.safetensors dwm --tensor layer14.o_proj.base --rows 256 --alpha 0.6 --strict-gate
+
+# 6. Autonomous LoopKit ratchet + Karpathy llm-wiki [[wiki-links]] experiment graph
+ospop --file model.safetensors loop --goal quantize --tensor layer14.o_proj.base --wiki --wiki-out notes/layer14_quant.md
+ospop --file model.safetensors loop --goal dwm --tensor layer14.o_proj.base --rows 256 --wiki --wiki-out notes/layer14_dwm.md
 ```

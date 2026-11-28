@@ -34,6 +34,8 @@ that compresses things should not be sloppy about provenance.
 | [ultra-graph](https://github.com/8b-is/ultra-graph) | ultra-edges as set-to-set wiring, and the Memnet idea | https://github.com/8b-is/ultra-graph |
 | [Ablagent](https://github.com/Blackfrost-AI/Ablagent) | DWMIP evidence-first Domain Weight Modification protocol, rank-one `W' = W - α d (dᵀ W)` contract, and fail-closed policy gate semantics (Apache-2.0) | https://github.com/Blackfrost-AI/Ablagent |
 | [Harness, Loop, Graph](https://x.com/0xWhitemon/status/2119430401701621865) | Three-layer agent engineering taxonomy (environment, verifiable evidence loop, dependency graph) applied to weight engineering | https://x.com/0xWhitemon |
+| [Karpathy `autoresearch` & `llm-wiki`](https://github.com/karpathy) | Autonomous ratchet loop (`KEEP`/`REVERT` frontier + hard plateau exit) and compounding `[[wiki-link]]` Markdown experiment knowledge graph (`loopkit`) | https://github.com/karpathy |
+| [`llm-belie-fs`](https://github.com/peterlodri-sec/llm-belie-fs) | Append-only Grimoire experiment receipts, spherepop ternary weight-beliefs ablation lineage, and multi-stage model modification workflows | https://github.com/peterlodri-sec/llm-belie-fs |
 
 ## Tooling
 

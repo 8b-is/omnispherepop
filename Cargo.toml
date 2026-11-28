@@ -4,7 +4,7 @@ resolver = "2"
 exclude = ["third_party"]
 
 [workspace.package]
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Peter Lodri Sec", "8b.is", "Standard Galactic"]
@@ -13,9 +13,9 @@ homepage = "https://8b-is.github.io/omnispherepop/"
 rust-version = "1.78"
 
 [workspace.dependencies]
-ospop-core = { version = "1.4.0", path = "crates/ospop-core" }
-ospop-academy = { version = "1.4.0", path = "crates/ospop-academy" }
-ospop-runtime = { version = "1.4.0", path = "crates/ospop-runtime" }
+ospop-core = { version = "1.5.0", path = "crates/ospop-core" }
+ospop-academy = { version = "1.5.0", path = "crates/ospop-academy" }
+ospop-runtime = { version = "1.5.0", path = "crates/ospop-runtime" }
 sha2 = "0.10"
 zerocpu = { version = "0.9.1", path = "third_party/ultra-graph/rust/zerocpu" }
 serde_json = "1"

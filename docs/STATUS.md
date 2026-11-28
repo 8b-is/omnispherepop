@@ -16,7 +16,8 @@ here only with a command behind it.
 | real checkpoint numbers | `ospop --file examples/tiny-gpt2.safetensors --json quantize --group-size 32` | 3072 values, 768 B vs 12288 B, sparsity 0.425, mse 7.32e-05 (rmse 0.0086) |
 | ultra-graph submodule | `cargo test -p ospop-core` | zerocpu pack5/qdelta/dot paths pass, incl. scalar cross-check |
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
-| MCP server | `ospop-mcp` stdio handshake | 13 tools (incl. `ospop_dwm`, `ospop_any_rate`), `tools/call` succeeded |
+| MCP server | `ospop-mcp` stdio handshake | 14 tools (incl. `ospop_dwm`, `ospop_any_rate`, `ospop_loop`), `tools/call` succeeded |
+| LoopKit Ratchet & `llm-wiki` Graph (`v1.5.0`) | `ospop loop --goal quantize|dwm --wiki` | Karpathy `autoresearch` ratchet + `llm-wiki` `[[wiki-link]]` DAG + `llm-belie-fs` Grimoire receipts + plateau exit |
 | Any-Rate 2/3-Plane Progressive (`2611.34402`) | `ospop any-rate --planes 3 --hadamard` | `10.77×` MSE drop across 3 nested planes in ONE `.ospop.safetensors` file (`round_trip_ok: true`) |
 | JNSP Order-Independent Stacking (`2611.17103`) | `ospop apply-delta --jnsp` | removes inter-patch subspace overlap symmetrically (`order_invariant: true`) |
 | Evidence-first DWM (Ablagent / DWMIP + `2611.00665`) | `ospop dwm --json` & `--strict-gate` | `W' = W - α d (dᵀ W)` replay + `deployed_precision_audit` gate verified, fail-closed exit `2` on missing redlines |

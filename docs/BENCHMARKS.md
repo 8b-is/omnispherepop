@@ -173,3 +173,39 @@ Every regime received the **exact same 36 agent-call budget per episode**:
 *Direct Rust `ospop v1.4.0` verification:*
 - `ospop --file ospop_qwen3_dual_layer14.safetensors any-rate --tensor layer14.o_proj.base --planes 3 --hadamard`: `46,090 B` vs `131,072 B` fp16, Plane 1 `1.740e-4` → Plane 2 `3.957e-5` (**4.40× lower MSE**) → Plane 3 `1.615e-5` (**10.77× lower MSE**), `round_trip = true`.
 - `ospop --file ospop_qwen3_dual_layer14.safetensors apply-delta --tensor layer14.o_proj.base --patch math --patch marl --patch dwm --jnsp`: `stacked 3 patch(es) (46,434 B total), max_|cos| 0.00529 -> 0.00530, mean_energy_preserved 100.00%, order_invariant = true`.
+
+---
+
+## 8. `Qwen/Qwen3-1.7B` GSQ (`2604.18556`), RCO (`2605.00649`), Zero-Shot `28/28` Cliff Breakthrough, & TTT-Consolidate (`2611.02104`)
+
+Measured on a free Tesla T4 (`11.6 min`, `0.00 CU`) across all 28 layers (`196` linears) and 48 held-out Countdown tasks, directly testing ISTA-DASLab's **GSQ** (`arXiv:2604.18556`), **RCO** mixed bit-allocation (`arXiv:2605.00649`), SmoothQuant+Hadamard+Any-Rate 2-plane fusion, and **TTT-Consolidate** (`arXiv:2611.02104`):
+
+### A. Breaking the Full `28/28` Zero-Shot Accuracy Cliff on `Qwen/Qwen3-1.7B` (Zero Training)
+| Configuration (`Qwen/Qwen3-1.7B`, ALL 28/28 layers, 0-shot PTQ) | Avg Bit-Rate | `KL_28` | Countdown Acc | 3-Num | 4-Num | Format |
+|---|---:|---:|---:|---:|---:|---:|
+| `FP16 Base` | 16.0 bpw | 0.000 | 25.0% | 45.8% | 4.2% | 27.1% |
+| `Any-Rate 2-Plane + Had1` *(Section 7A, NO SmoothQuant)* | 3.2 bpw | 13.650 | 0.0% | 0.0% | 0.0% | 0.0% |
+| `Full 28/28 SQ(0.5) + Had1` | 1.6 bpw | 10.937 | 0.0% | 0.0% | 0.0% | 0.0% |
+| `Full 28/28 GSQ Output-Aware` (`arXiv:2604.18556`) | 1.6 bpw | **10.159** | 0.0% | 0.0% | 0.0% | 0.0% |
+| `RCO Exact-Budget Mixed Any-Rate + SQ + Had1` *(14 sensitive 2-plane + 14 insensitive 1-plane)* | 2.4 bpw | **9.585** | 0.0% | 0.0% | 0.0% | **12.5%** |
+| **`Full 28/28 Any-Rate 2-Plane + SQ(0.5) + Had1` (ZERO training!)** | **3.2 bpw** | **8.512** | **20.8%** *(83.2% of FP16!)* | **37.5%** | **4.2%** | **22.9%** |
+
+- **Per-layer RCO sensitivity map of `Qwen/Qwen3-1.7B`:** Layer 12 (`KL=11.77`), Layer 9 (`7.97`), Layer 0 (`7.60`), Layer 18 (`7.44`), and Layer 11 (`5.33`) dominate PTQ sensitivity — **100× more sensitive** than late layers like Layer 20 (`0.041`), Layer 24 (`0.109`), and Layer 23–25 (`0.151–0.154`).
+- **Key breakthrough:** Adding per-channel `SmoothQuant(α=0.5)` scaling before `Any-Rate 2-Plane + Had1` (`3.2 bpw`) slashed `KL_28` from `13.65 → 8.51` and shattered the full `28/28` zero-shot accuracy cliff on `Qwen3-1.7B` (`0.0% → 20.8%` = **83.2% of FP16 Countdown accuracy with ZERO recovery training**).
+
+### B. TTT-Consolidate (`arXiv:2611.02104`): Self-Verified Test-Time Consolidation vs 1.58b Patching
+| Regime (48 Countdown tasks, ZERO external labels) | Acc (48) | 3-Num | 4-Num | Format | Wall Time |
+|---|---:|---:|---:|---:|---:|
+| `FP16 Base` (greedy) | 25.0% | 45.8% | 4.2% | 27.1% | 29.5s |
+| `Self-Verified Trajectory Discovery` (`pass@6`, AST verifier) | *47.9% (23/48)* | *79.2%* | *16.7%* | — | 315.4s |
+| **`FP16 TTT-Consolidate` (`24` LoRA SFT steps on 23 self-verified traces)** | **37.5%** *(+12.5 pp!)* | **58.3%** | **16.7%** *(4× base)* | **39.6%** | **10.4s** |
+| `Base + ospop 1-Plane 1.58b TTT-Consolidate Patch` (`1.6 bpw`) | 25.0% | 45.8% | 4.2% | 25.0% | — |
+
+- **Scientific contrast (RLVR vs SFT/TTT in 1.58-bit):** Whereas 1-plane `1.6 bpw` patching *denoises and beats FP16* for RLVR/NAPO updates (`35.4%` vs `31.2%`), fast 24-step SFT consolidation (`10.4s`) encodes fine-grained memorized trajectory shifts (`0.153%` trit flip, `0` sign flips) whose small-magnitude tail (`41.1%` zeroed by 1-plane thresholding) carries the consolidation gain — confirming that RLVR updates are inherently more 1-plane ternary-compressible than short-horizon SFT updates.
+
+### C. Direct Rust `ospop v1.5.0` Verification (`loopkit` + 4-Patch JNSP Stack)
+- `ospop --file ospop_qwen3_ttt_layer14.safetensors pack-delta --base layer14.o_proj.base --target layer14.o_proj.ttt`: `15,478 B` vs `262,144 B` f32 (`94.1%` smaller vs f32, `88.2%` vs fp16), `energy_retained = 82.0%`, `round_trip = true`.
+- **4-Patch JNSP Stack (`Math RLVR + InfoGain MARL + Ablagent DWM + TTT-Consolidate`)**: `ospop apply-delta --jnsp` stacked all 4 independent `.ospop.safetensors` patches in **`61,912 B` total** (76.4% smaller than ONE dense FP32 tensor!), `max_|cos| = 0.00530`, `mean_energy_preserved = 100.00%`, `order_invariant = true`.
+- **LoopKit Ratchet + `llm-wiki` Graph (`ospop loop --goal quantize|dwm --wiki`) on `Qwen3-1.7B` `layer14.o_proj.base`**:
+  - Quantize ratchet: `7` steps, `5` frozen `KEEP` (`1.774e-4 → 1.615e-5` = **10.98× MSE reduction**), `2` dead-ends recorded (`qdelta-A6P-L4`, `qdelta-A6P-L6-hadamard`).
+  - DWM ratchet: `6` steps, `4` frozen `KEEP` (`α = 0.25 → 0.75`, `post_158b_attenuation = 54.2%`, `drift = 0.208`), and **automatically `BLOCKED` `α = 0.90` & `1.00`** via the `arXiv:2611.00665` `deployed_precision_audit=FAIL` gate!

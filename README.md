@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Weight programming for humans and agents.</strong><br />
-  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · 13-tool MCP server
+  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet &amp; <code>llm-wiki</code> graph · 14-tool MCP server
 </p>
 
 <p align="center">
@@ -43,6 +43,7 @@ Imagine an LLM as a mixing console with **1.5 billion dimmer switches** (floatin
 - **Smooth outlier spikes first (`--hadamard` / `--hadamard-2d`):** An exact self-inverse Walsh-Hadamard rotation spreads giant outlier channels evenly across each 128-weight group before snapping to trits (cutting PTQ KL by **up to 13×**, and **4.0× full-model** when fused with SmoothQuant).
 - **Git diffs for fine-tuning, RLVR & MARL (`trit-diff`, `pack-delta`, `apply-delta`):** Compress *only* what RL changed (`ΔW`) into a portable `.ospop.safetensors` 1.58-bit patch you can inspect, stack orthogonally across skills, and reverse with a receipt.
 - **Evidence-first directional surgery (`ospop dwm` — wired with [Ablagent / DWMIP](https://github.com/Blackfrost-AI/Ablagent)):** Project out a single unit direction (`W' = W - α d̂ (d̂ᵀ W)`) with independent replay verification, fail-closed policy gates (`--strict-gate`), and 1.58-bit patch export.
+- **Autonomous Ratchet Loops & Compounding Experiment Graph (`ospop loop` — `loopkit`):** Combines Karpathy's `autoresearch` ratchet (`KEEP`/`REVERT` + plateau exit) with Karpathy's `llm-wiki` `[[wiki-links]]` Markdown knowledge graph and [`llm-belie-fs`](https://github.com/peterlodri-sec/llm-belie-fs) append-only Grimoire receipts so future runs never repeat dead-ends.
 
 ```text
 trit-diff layer14.o_proj.base -> layer14.o_proj.s3_marl (group 128): 57 / 65536 changed (0.087% flip, 0 direct sign flips)
@@ -97,7 +98,9 @@ npx skills add 8b-is/omnispherepop
 ```bash
 ospop inspect                                         # content-addressed snapshot identity
 ospop quantize --group-size 128 --hadamard --eli5     # 1.58b ternary PTQ + 1D Walsh-Hadamard
+ospop any-rate --planes 3 --hadamard --eli5           # Any-Rate progressive 1.6 -> 4.8 bpw in ONE file
 ospop dwm --tensor layer.weight --alpha 0.6 --eli5    # Ablagent/DWMIP rank-1 directional edit
+ospop loop --goal quantize --wiki --eli5              # LoopKit ratchet + llm-wiki [[wiki-link]] graph
 ospop lens --view ternary --eli5                      # inspect trits visually
 ospop learn wp.ternary                                # interactive lab with observed checkpoint
 
@@ -117,7 +120,7 @@ Reliable AI weight engineering isn't a better prompt — it's three distinct lay
 
 | Layer | Role | Inside Omnispherepop |
 |---|---|---|
-| **Harness** *(Environment & Walls)* | Gives humans & agents narrow tools, memory on disk, and unbypassable guardrails | One `Program` enum across CLI, **12-tool `ospop-mcp`**, and browser; `#![forbid(unsafe_code)]` zero-dependency `ospop-core`; `AGENTS.md` + `llms.txt` |
+| **Harness** *(Environment & Walls)* | Gives humans & agents narrow tools, memory on disk, and unbypassable guardrails | One `Program` enum across CLI, **14-tool `ospop-mcp`**, and browser; `#![forbid(unsafe_code)]` zero-dependency `ospop-core`; `AGENTS.md` + `llms.txt` |
 | **Loop** *(Evidence, Not Vibes)* | Replaces self-report with deterministic checks, replay receipts, and hard exits | `round_trip_ok`, `hadamard_orthogonal_ok`, `replay_ok`, Rust↔JS `check-parity.mjs`, and fail-closed `ospop dwm --strict-gate` (exit `2`) |
 | **Graph** *(Composable Flow)* | Splits independent work into frozen, reversible, stackable artifacts | Ultra-graph set-to-set edges (`ospop_core::graph`) and orthogonal 1.58-bit `.ospop.safetensors` multi-skill patch stacking |
 
@@ -186,7 +189,7 @@ crates/ospop-core       zero-unsafe core: trits, PTQ, 1D/2D Hadamard, .ospop.saf
 crates/ospop-runtime    Program enum and Runtime::execute (single truth for CLI, MCP, browser)
 crates/ospop-academy    17 lessons across 5 tracks with observed checkpoints
 crates/ospop-cli        binary `ospop`
-crates/ospop-mcp        binary `ospop-mcp`, 12-tool MCP over stdio
+crates/ospop-mcp        binary `ospop-mcp`, 14-tool MCP over stdio
 notebooks/              3 runnable Colab / Jupyter notebooks
 docs/articles/          educational deep-dives on LLM training, weight-programming, Harness/Loop/Graph, DWMIP
 skills/omnispherepop/   `npx skills add 8b-is/omnispherepop` agent skill

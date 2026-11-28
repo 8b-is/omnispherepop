@@ -21,12 +21,13 @@ Omnispherepop is built with 8b.is (https://8b.is) and Standard Galactic
 - [notebooks/](https://github.com/8b-is/omnispherepop/tree/main/notebooks): 3 runnable Colab/Jupyter notebooks
 - [skills/omnispherepop/SKILL.md](https://github.com/8b-is/omnispherepop/blob/main/skills/omnispherepop/SKILL.md): `npx skills add 8b-is/omnispherepop`
 
-## Capabilities (v1.4.0)
+## Capabilities (v1.5.0)
 
 - **1.58-bit Ternary PTQ & Any-Rate Progressive Planes (`arXiv:2611.34402`):** `ternary` (Δ = 0.7·mean|w| per group), `qdelta` (A6P Q16.16), and `ospop any-rate` (1..=4 nested 5-trit residual planes in ONE `.ospop.safetensors` file: 1.6 → 3.2+ bpw).
 - **Walsh-Hadamard Pre-Rotation:** Orthonormal `--hadamard` (1D `W H`) and `--hadamard-2d` (2D `H_L W H_R`) with orthogonal MSE round-trip verification.
 - **RLVR / MARL Trit-Diff & JNSP `.ospop.safetensors` Patch Stacking (`arXiv:2611.17103`):** `trit-diff`, `pack-delta`, `apply-delta [--jnsp]` (`ospop.delta.pack5.v1`, 88.4% smaller vs FP16, order-independent null-space merging).
 - **Evidence-First Directional Weight Modification (Ablagent / DWMIP + `arXiv:2611.00665`):** `ospop dwm` / `ospop_dwm` executes rank-one projection (`W' = W - α d (dᵀ W)` or input-space), independent replay check, deployed 1.58-bit precision drift audit, and fail-closed `--strict-gate` (exit `2` without external behavioral redlines).
+- **LoopKit Ratchet Loop & Compounding `llm-wiki` Graph (`v1.5.0`):** `ospop loop` / `ospop_loop` unifies Karpathy's `autoresearch` ratchet (`KEEP`/`REVERT` + same-result-twice plateau exit), Karpathy's `llm-wiki` `[[wiki-links]]` Markdown experiment DAG, and `llm-belie-fs` Grimoire receipts.
 - **Immutable Content-Addressed Snapshots & Ultra-Graphs:** reversible diffs and fixed-point set-to-set reachability.
-- **MCP Server (`ospop-mcp`):** 13 stdio JSON-RPC tools (`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_any_rate`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`).
+- **MCP Server (`ospop-mcp`):** 14 stdio JSON-RPC tools (`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_any_rate`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_loop`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`).
 - **Static Landing Page & Interactive Academy:** `site/` with Rust↔JS parity verified in CI (`scripts/check-parity.mjs`).

@@ -6,7 +6,7 @@
 
 use clap::{Parser, Subcommand};
 use ospop_core::snapshot::Snapshot;
-use ospop_runtime::{DwmAxis, LensView, Program, Runtime, Scheme, Threshold};
+use ospop_runtime::{DwmAxis, LensView, Program, RatchetGoal, Runtime, Scheme, Threshold};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -139,6 +139,32 @@ enum Command {
         /// Optional output path (e.g. `dwm.ospop.safetensors`) to write the 1.58b DWM patch.
         #[arg(long, value_name = "PATH")]
         out: Option<PathBuf>,
+    },
+    /// Autonomous Karpathy Ratchet Loop (`autoresearch` + `llm-wiki` graph + `llm-belie-fs` Grimoire):
+    /// searches quantization or DWM hypotheses, freezes winning frontier nodes, records dead-ends.
+    Loop {
+        /// Ratchet objective: `quantize` (PTQ/Hadamard/Qdelta/Any-Rate) or `dwm` (Ablagent α sweep).
+        #[arg(long, default_value = "quantize")]
+        goal: String,
+        #[arg(long, default_value = "layer.weight")]
+        tensor: String,
+        /// Optional row count (used for `--goal dwm`).
+        #[arg(long)]
+        rows: Option<usize>,
+        /// Projection axis for `--goal dwm`: `output` or `input`.
+        #[arg(long, default_value = "output")]
+        axis: String,
+        #[arg(long, default_value_t = 128)]
+        group_size: usize,
+        /// Maximum ratchet experiments to execute (hard budget guard, 1..=12).
+        #[arg(long, default_value_t = 6)]
+        budget: usize,
+        /// Print the generated Karpathy `llm-wiki` Markdown knowledge note with `[[wiki-links]]`.
+        #[arg(long)]
+        wiki: bool,
+        /// Write the Karpathy `llm-wiki` Markdown note to a file (e.g. `notes/layer14.md`).
+        #[arg(long, value_name = "PATH")]
+        wiki_out: Option<PathBuf>,
     },
     /// Render one tensor through a view.
     Lens {
@@ -399,6 +425,63 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
                 let _ = writeln!(
                     out,
                     "\nELI5: DWM finds one specific direction inside a weight matrix and turns that single knob down (W' = W - α d dᵀ W) with a verifiable receipt and fail-closed gate."
+                );
+            }
+        }
+        "loop" => {
+            let _ = writeln!(
+                out,
+                "loopkit {} on {} ({}, budget={}): steps={}  kept={}  reverted={}  blocked={}",
+                value["goal"].as_str().unwrap_or("?"),
+                value["tensor"].as_str().unwrap_or("?"),
+                value["schema_version"].as_str().unwrap_or("?"),
+                value["budget"].as_u64().unwrap_or(0),
+                value["steps_executed"].as_u64().unwrap_or(0),
+                value["kept_count"].as_u64().unwrap_or(0),
+                value["reverted_count"].as_u64().unwrap_or(0),
+                value["blocked_count"].as_u64().unwrap_or(0),
+            );
+            let _ = writeln!(
+                out,
+                "best={} ({})  {}={:.4e}",
+                value["best_node_id"].as_str().unwrap_or("?"),
+                value["best_hypothesis"].as_str().unwrap_or("?"),
+                value["best_metric_name"].as_str().unwrap_or("metric"),
+                value["best_metric"].as_f64().unwrap_or(0.0),
+            );
+            if let Some(lineage) = value["lineage"].as_array() {
+                let chain: Vec<&str> = lineage.iter().filter_map(|v| v.as_str()).collect();
+                let _ = writeln!(out, "lineage: {}", chain.join(" -> "));
+            }
+            if let Some(reason) = value["exited_early_reason"].as_str() {
+                let _ = writeln!(out, "early_exit: {reason}");
+            }
+            if let Some(steps) = value["ledger"].as_array() {
+                for s in steps {
+                    let _ = writeln!(
+                        out,
+                        "  step {:>2} [{:<12}] {:<46} {:.3e} -> {:.3e} ({})",
+                        s["step"].as_u64().unwrap_or(0),
+                        s["verdict"].as_str().unwrap_or("?"),
+                        s["hypothesis"].as_str().unwrap_or("?"),
+                        s["metric_before"].as_f64().unwrap_or(0.0),
+                        s["metric_after"].as_f64().unwrap_or(0.0),
+                        s["reason"].as_str().unwrap_or(""),
+                    );
+                }
+            }
+            if let Some(p) = value.get("written_wiki_path").and_then(|v| v.as_str()) {
+                let _ = writeln!(out, "wrote wiki {p}");
+            }
+            if value["print_wiki"] == true {
+                if let Some(md) = value["wiki_markdown"].as_str() {
+                    let _ = writeln!(out, "\n--- llm-wiki ---\n{md}");
+                }
+            }
+            if eli5 {
+                let _ = writeln!(
+                    out,
+                    "\nELI5: LoopKit is a ratchet wrench with a lab notebook — it tries one change at a time, freezes winners, writes dead-ends into a [[wiki-link]] graph, and stops early if it hits a plateau."
                 );
             }
         }
@@ -738,6 +821,44 @@ fn run() -> Result<(), String> {
             }
             if strict_gate && value["decision"]["status"].as_str() == Some("blocked") {
                 return Err("dwm policy gate blocked (fail-closed: missing external redline holdout evidence)".into());
+            }
+            return Ok(());
+        }
+        Command::Loop {
+            goal,
+            tensor,
+            rows,
+            axis,
+            group_size,
+            budget,
+            wiki,
+            wiki_out,
+        } => {
+            let goal = RatchetGoal::parse(&goal)?;
+            let axis = DwmAxis::parse(&axis)?;
+            let mut value = rt.execute(&Program::Loop {
+                goal,
+                tensor,
+                rows,
+                axis,
+                group_size,
+                budget,
+            })?;
+            if let Some(path) = wiki_out {
+                let md = value["wiki_markdown"].as_str().unwrap_or("");
+                std::fs::write(&path, md).map_err(|e| format!("{}: {e}", path.display()))?;
+                value["written_wiki_path"] = serde_json::json!(path.display().to_string());
+            }
+            if wiki {
+                value["print_wiki"] = serde_json::json!(true);
+            }
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                print_human(&value, cli.eli5)?;
             }
             return Ok(());
         }

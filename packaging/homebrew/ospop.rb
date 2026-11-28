@@ -1,7 +1,7 @@
 class Ospop < Formula
   desc "Weight programming for humans and agents: 1.58-bit ternary PTQ, Hadamard, DWM/DWMIP, .ospop.safetensors deltas, MCP"
   homepage "https://8b-is.github.io/omnispherepop/"
-  url "https://github.com/8b-is/omnispherepop/archive/refs/tags/v1.3.0.tar.gz"
+  url "https://github.com/8b-is/omnispherepop/archive/refs/tags/v1.4.0.tar.gz"
   license any_of: ["MIT", "Apache-2.0"]
   head "https://github.com/8b-is/omnispherepop.git", branch: "main"
 

@@ -64,6 +64,16 @@ fn tools() -> Vec<Tool> {
             }, "required": ["base_tensor", "target_tensor"] }),
         },
         Tool {
+            name: "ospop_any_rate",
+            description: "Any-Rate progressive multi-plane residual ternary quantization (arXiv:2611.34402): encode 1..=4 nested 5-trit planes (1.6 -> 3.2+ bpw) in ONE file.",
+            input: json!({ "type": "object", "properties": {
+                "tensor": tensor(),
+                "group_size": { "type": "integer", "default": 128 },
+                "planes": { "type": "integer", "default": 2, "minimum": 1, "maximum": 4 },
+                "hadamard": { "type": "boolean", "default": false }
+            }, "required": ["tensor"] }),
+        },
+        Tool {
             name: "ospop_dwm",
             description: "Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection W' = W - α d (dᵀ W)) with replay verification, fail-closed gate, and 1.58-bit patch summary.",
             input: json!({ "type": "object", "properties": {
@@ -149,6 +159,18 @@ fn call_tool(rt: &mut Runtime, name: &str, args: &Value) -> Result<Value, String
                 .get("group_size")
                 .and_then(Value::as_u64)
                 .unwrap_or(128) as usize,
+            hadamard: args
+                .get("hadamard")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        },
+        "ospop_any_rate" => Program::AnyRate {
+            tensor: s("tensor", "layer.weight"),
+            group_size: args
+                .get("group_size")
+                .and_then(Value::as_u64)
+                .unwrap_or(128) as usize,
+            planes: args.get("planes").and_then(Value::as_u64).unwrap_or(2) as usize,
             hadamard: args
                 .get("hadamard")
                 .and_then(Value::as_bool)
@@ -302,7 +324,7 @@ mod tests {
     #[test]
     fn catalog_matches_the_runtime() {
         let names: Vec<&str> = tools().iter().map(|t| t.name).collect();
-        assert_eq!(names.len(), 12);
+        assert_eq!(names.len(), 13);
         for t in &tools() {
             let mut args = json!({ "tensor": "layer.weight", "base_tensor": "layer.weight", "target_tensor": "layer.weight", "view": "ternary", "topic": "ternary", "root": "layer.weight", "lesson": "wp.ternary" });
             // A fresh session per tool: loading a file replaces the snapshot.

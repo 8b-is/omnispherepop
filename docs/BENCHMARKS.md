@@ -131,3 +131,45 @@ To test **live end-to-end multi-skill patch stacking** on a newer architecture (
 - **Direct Rust `ospop v1.3.0` triple-stack verification (Math RLVR + InfoGain MARL + Ablagent/DWMIP):**
   - `ospop dwm --tensor layer14.o_proj.base --rows 256 --alpha 0.6 --out qwen3_layer14_o_proj_dwm.ospop.safetensors`: `attenuation 60.0%` (`1.58b patch 46.0%`), `rel_frob = 0.094`, `replay_ok = true`, `gate = eligible`, `authorization = not_granted`, `trit_flip = 3.758%` (`0` sign flips), `15,478 B`.
   - `ospop apply-delta --tensor layer14.o_proj.base --patch qwen3_layer14_o_proj_math.ospop.safetensors --patch qwen3_layer14_o_proj_infogain_marl.ospop.safetensors --patch qwen3_layer14_o_proj_dwm.ospop.safetensors`: **`stacked 3 patch(es) (46,434 B total vs 262,144 B f32, 82.3% smaller for all 3 skills combined), ok = true`**.
+
+---
+
+## 7. `Qwen/Qwen3-1.7B` Any-Rate 2-Plane (`2611.34402`), NAPO Hard-Prompt RLVR (`2611.02747`), & PACE Strict Compute Parity (`2611.17610`)
+
+Measured on a free Tesla T4 (`30.0 min`, `0.00 CU`) across all 28 layers (`196` linears), 48 held-out Countdown tasks, and 12 unseen `HuggingFaceSwarms/s3-maze` trees:
+
+### A. Full `28/28` Zero-Shot Any-Rate Progressive Residual Ternary (`arXiv:2611.34402`)
+| Configuration (`Qwen/Qwen3-1.7B`, all 28 layers) | Bit-Rate | Mean Weight MSE | `KL_28` | Countdown Acc |
+|---|---:|---:|---:|---:|
+| `FP16 Base` | 16.0 bpw | 0.0 | 0.00 | 25.0% |
+| `Any-Rate 1-Plane Plain` | 1.6 bpw | `2.341e-4` | 14.03 | 0.0% |
+| `Any-Rate 2-Plane Plain` | 3.2 bpw | `5.928e-5` *(3.95× lower)* | 15.20 | 0.0% |
+| `Any-Rate 1-Plane + Had1` | 1.6 bpw | `2.216e-4` | 15.29 | 0.0% |
+| `Any-Rate 2-Plane + Had1` | 3.2 bpw | **`5.092e-5`** *(4.35× lower)* | **13.65** | 0.0% |
+
+*Scientific takeaway:* While 2-plane progressive residual ternary + Hadamard cuts mean weight MSE **4.35×** (and **10.77×** at 3 planes in Rust `ospop any-rate`), QK-Norm `Qwen3-1.7B` still needs activation-aware SmoothQuant/Hessian scaling to cross the full `28/28` zero-shot accuracy cliff.
+
+### B. NAPO Hard-Prompt RLVR (`arXiv:2611.02747`, 50% 4-Num + 50% 3-Num, 36 steps)
+| Configuration (48 held-out Countdown tasks) | ALL Acc | 3-Num | 4-Num (Hard) | Format | Mean Tokens |
+|---|---:|---:|---:|---:|---:|
+| `FP16 Base` | 25.0% | 45.8% | 4.2% | 27.1% | 131.9 |
+| `FP16 NAPO Hard-Prompt RLVR` (`5` zero-groups rescued) | 31.2% | 50.0% | 12.5% | 52.1% | 104.3 |
+| **`Base + ospop 1-Plane NAPO Diff` (`1.6 bpw`, −88.4% vs FP16)** | **35.4%** *(+4.2 pp vs FP16!)* | **50.0%** | **20.8%** *(5.0× base!)* | **54.2%** | **101.5** |
+| `Base + ospop Any-Rate 2-Plane NAPO Diff` (`3.2 bpw`) | 31.2% | 45.8% | 16.7% | 50.0% | 102.7 |
+
+*Third independent confirmation of 1.58-bit RLVR denoising:* 1-plane (`1.6 bpw`) outperformed both dense FP16 NAPO (`35.4%` vs `31.2%`, **+8.3 pp on hard 4-num**) and 2-plane (`31.2%`), because Plane 1 keeps coherent policy-gradient updates while thresholding away low-magnitude RL noise that Plane 2 starts re-introducing!
+
+### C. PACE Strict 36-Call Compute Parity (`arXiv:2611.17610`, 12 unseen `s3-maze` trees)
+Every regime received the **exact same 36 agent-call budget per episode**:
+
+| Regime (36 agent calls / episode) | Solve Rate | Mean Steps | Redundancy | Posts / ep |
+|---|---:|---:|---:|---:|
+| `1. PACE Base Solo Extended (N=1 × 36 steps)` | 41.7% | 22.7 | 50.7% | 0.0 |
+| `2. PACE Base Best-of-3 (N=3 × 12 steps)` | 41.7% | 8.7 | 75.0% | 0.0 |
+| `3. PACE Base Shared-Board (N=3 × 12 steps)` | 25.0% | 10.1 | 74.8% | 29.8 *(23.7 dup)* |
+| `4. PACE FP16 Causal-MARL (N=3 × 12 steps)` | **50.0%** *(+8.3 pp > parity!)* | **8.0** | 74.4% | 23.0 |
+| **`5. PACE Base + 1.58b Causal-MARL Diff (N=3 × 12 steps)`** | **50.0%** *(exact FP16 match!)* | **8.0** | 74.4% | 23.0 |
+
+*Direct Rust `ospop v1.4.0` verification:*
+- `ospop --file ospop_qwen3_dual_layer14.safetensors any-rate --tensor layer14.o_proj.base --planes 3 --hadamard`: `46,090 B` vs `131,072 B` fp16, Plane 1 `1.740e-4` → Plane 2 `3.957e-5` (**4.40× lower MSE**) → Plane 3 `1.615e-5` (**10.77× lower MSE**), `round_trip = true`.
+- `ospop --file ospop_qwen3_dual_layer14.safetensors apply-delta --tensor layer14.o_proj.base --patch math --patch marl --patch dwm --jnsp`: `stacked 3 patch(es) (46,434 B total), max_|cos| 0.00529 -> 0.00530, mean_energy_preserved 100.00%, order_invariant = true`.

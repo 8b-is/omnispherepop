@@ -36,8 +36,8 @@ Add to Claude Code, OpenCode, Cursor, or any MCP client:
 }
 ```
 
-### 12 MCP Tools
-`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
+### 13 MCP Tools
+`ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`, `ospop_quantize`, `ospop_any_rate`, `ospop_trit_diff`, `ospop_pack_delta`, `ospop_dwm`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`, `ospop_learn`.
 
 ## Harness → Loop → Graph Operating Rules
 

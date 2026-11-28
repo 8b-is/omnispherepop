@@ -98,6 +98,22 @@ enum Command {
         #[arg(long)]
         jnsp: bool,
     },
+    /// Any-Rate progressive multi-plane residual ternary (`arXiv:2611.34402`, 1.6 -> 3.2+ bpw in ONE file).
+    AnyRate {
+        #[arg(long, default_value = "layer.weight")]
+        tensor: String,
+        #[arg(long, default_value_t = 128)]
+        group_size: usize,
+        /// Number of nested residual ternary planes (1..=4; 2 = 3.2 bpw progressive).
+        #[arg(long, default_value_t = 2)]
+        planes: usize,
+        /// Apply 1-sided orthonormal Walsh-Hadamard pre-rotation before progressive plane encoding.
+        #[arg(long)]
+        hadamard: bool,
+        /// Optional output path (e.g. `layer_anyrate.ospop.safetensors`).
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+    },
     /// Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection)
     /// with replay verification, fail-closed policy gate, and optional 1.58b patch export.
     Dwm {
@@ -302,6 +318,44 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             );
             if let Some(p) = value.get("written_path").and_then(|v| v.as_str()) {
                 let _ = writeln!(out, "wrote {p}");
+            }
+        }
+        "any_rate" => {
+            let _ = writeln!(
+                out,
+                "any-rate {} ({}, planes={}, group {}{}): {} B vs {} B fp16  mse_gain {:.2}x  round_trip={}",
+                value["tensor"].as_str().unwrap_or("?"),
+                value["format"].as_str().unwrap_or("?"),
+                value["planes"].as_u64().unwrap_or(0),
+                value["group_size"].as_u64().unwrap_or(0),
+                if value["hadamard"] == true { ", hadamard" } else { "" },
+                value["artifact_bytes"].as_u64().unwrap_or(0),
+                value["fp16_bytes"].as_u64().unwrap_or(0),
+                value["mse_improvement_x"].as_f64().unwrap_or(1.0),
+                value["round_trip_ok"]
+            );
+            if let Some(curve) = value["curve"].as_array() {
+                for c in curve {
+                    let _ = writeln!(
+                        out,
+                        "  plane {}: {:.2} bpw  {} B  sparsity {:.1}%  mse {:.3e}  rmse {:.4}",
+                        c["planes_used"].as_u64().unwrap_or(0),
+                        c["bits_per_weight"].as_f64().unwrap_or(0.0),
+                        c["packed_bytes"].as_u64().unwrap_or(0),
+                        c["sparsity"].as_f64().unwrap_or(0.0) * 100.0,
+                        c["mse"].as_f64().unwrap_or(0.0),
+                        c["rmse"].as_f64().unwrap_or(0.0),
+                    );
+                }
+            }
+            if let Some(p) = value.get("written_path").and_then(|v| v.as_str()) {
+                let _ = writeln!(out, "wrote {p}");
+            }
+            if eli5 {
+                let _ = writeln!(
+                    out,
+                    "\nELI5: Any-Rate stores a rough 1.6-bit sketch (plane 1) plus a fine residual correction (plane 2) in ONE file — load 1 plane for speed or 2 planes for accuracy!"
+                );
             }
         }
         "dwm" => {
@@ -589,6 +643,35 @@ fn run() -> Result<(), String> {
             }
             let refs: Vec<&[u8]> = raw_bufs.iter().map(Vec::as_slice).collect();
             let value = rt.apply_delta_bytes_mode(&tensor, &refs, jnsp)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                print_human(&value, cli.eli5)?;
+            }
+            return Ok(());
+        }
+        Command::AnyRate {
+            tensor,
+            group_size,
+            planes,
+            hadamard,
+            out,
+        } => {
+            let mut value = rt.execute(&Program::AnyRate {
+                tensor: tensor.clone(),
+                group_size,
+                planes,
+                hadamard,
+            })?;
+            if let Some(out_path) = out {
+                let bytes = rt.anyrate_bytes(&tensor, group_size, planes, hadamard)?;
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("{}: {e}", out_path.display()))?;
+                value["written_path"] = serde_json::json!(out_path.display().to_string());
+            }
             if cli.json {
                 println!(
                     "{}",

@@ -3,7 +3,7 @@
 
 use ospop_academy::{self, Lesson};
 use ospop_core::{
-    delta,
+    anyrate, delta,
     dwm::{self, BoundDirection, DirectionAxis, DwmGatePolicy},
     hadamard, quantize,
     snapshot::{Edit, Snapshot},
@@ -56,6 +56,14 @@ pub enum Program {
         base_tensor: String,
         target_tensor: String,
         group_size: usize,
+        hadamard: bool,
+    },
+    /// Any-Rate progressive multi-plane residual ternary quantization (`arXiv:2611.34402`):
+    /// packs `1..=4` nested 5-trit residual planes (`1.6 bpw` per plane) into ONE artifact.
+    AnyRate {
+        tensor: String,
+        group_size: usize,
+        planes: usize,
         hadamard: bool,
     },
     /// Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection)
@@ -246,6 +254,19 @@ impl Runtime {
             });
         }
         Ok(out)
+    }
+
+    /// Encode a tensor into portable Any-Rate multi-plane `.ospop.safetensors` bytes.
+    pub fn anyrate_bytes(
+        &self,
+        tensor: &str,
+        group_size: usize,
+        planes: usize,
+        use_hadamard: bool,
+    ) -> Result<Vec<u8>, String> {
+        let w = self.tensor(tensor)?;
+        let enc = anyrate::encode_anyrate(tensor, w, group_size, planes, use_hadamard)?;
+        anyrate::write_anyrate_safetensors(&enc)
     }
 
     /// Encode a DWM rank-one directional intervention into portable `.ospop.safetensors` bytes.
@@ -568,6 +589,45 @@ impl Runtime {
                     "patched_mse_vs_target": patched_mse,
                     "energy_retained": energy_retained,
                     "round_trip_ok": decoded == patch,
+                }))
+            }
+            Program::AnyRate {
+                tensor,
+                group_size,
+                planes,
+                hadamard: use_hadamard,
+            } => {
+                let w = self.tensor(tensor)?;
+                let enc = anyrate::encode_anyrate(tensor, w, *group_size, *planes, *use_hadamard)?;
+                let bytes = anyrate::write_anyrate_safetensors(&enc)?;
+                let dec = anyrate::read_anyrate_safetensors(&bytes)?;
+                let curve = anyrate::evaluate_progressive_curve(w, &dec)?;
+                let mse_drop_ratio = if curve.len() >= 2 && curve.last().unwrap().mse > 0.0 {
+                    curve[0].mse / curve.last().unwrap().mse
+                } else {
+                    1.0
+                };
+                Ok(json!({
+                    "op": "any_rate",
+                    "format": anyrate::ANYRATE_FORMAT_V1,
+                    "tensor": tensor,
+                    "values": w.len(),
+                    "group_size": group_size,
+                    "planes": planes,
+                    "hadamard": use_hadamard,
+                    "artifact_bytes": bytes.len(),
+                    "float_bytes": w.len() * 4,
+                    "fp16_bytes": w.len() * 2,
+                    "mse_improvement_x": mse_drop_ratio,
+                    "round_trip_ok": dec == enc,
+                    "curve": curve.iter().map(|c| json!({
+                        "planes_used": c.planes_used,
+                        "bits_per_weight": c.bits_per_weight,
+                        "packed_bytes": c.packed_bytes,
+                        "mse": c.mse,
+                        "rmse": c.rmse,
+                        "sparsity": c.sparsity,
+                    })).collect::<Vec<_>>(),
                 }))
             }
             Program::Dwm {

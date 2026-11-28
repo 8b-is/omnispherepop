@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Weight programming for humans and agents.</strong><br />
-  1.58-bit ternary PTQ · 1D/2D Walsh-Hadamard · Stackable <code>.ospop.safetensors</code> RLVR/MARL diffs · Ablagent / DWMIP directional weight surgery · 12-tool MCP server
+  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · 13-tool MCP server
 </p>
 
 <p align="center">
@@ -133,15 +133,16 @@ Omnispherepop natively integrates the evidence-first **DWMIP** contract pioneere
 
 ---
 
-## Operations & 12 MCP Tools
+## Operations & 13 MCP Tools
 
 | CLI Operation | MCP Tool | What it does | Measured Evidence |
 |---|---|---|---|
 | `inspect` | `ospop_inspect` | snapshot identity & tensor shapes | SHA-256 snapshot id, tensor count |
 | `quantize` | `ospop_quantize` | `ternary` or A6P `qdelta`, optional `--hadamard` / `--hadamard-2d` | sparsity, 4/5-trit bytes, MSE, `hadamard_orthogonal_ok` |
+| `any-rate` | `ospop_any_rate` | Any-Rate progressive residual ternary (`arXiv:2611.34402`, 1..4 planes in ONE file) | progressive `curve` (bpw, MSE, RMSE), `mse_improvement_x`, `round_trip_ok` |
 | `trit-diff` | `ospop_trit_diff` | compare base vs RLVR/MARL weights through the ternary lens | `flip_rate`, `sign_flips`, `delta_mse`, `delta_energy_retained` |
-| `pack-delta` / `apply-delta` | `ospop_pack_delta` | serialize & stack `.ospop.safetensors` (`ospop.delta.pack5.v1`) | `artifact_bytes`, `compression_vs_fp16`, `round_trip_ok` |
-| `dwm` | `ospop_dwm` | Ablagent/DWMIP rank-1 directional edit + 1.58b patch export | `directional_attenuation`, `post_158b_attenuation`, `replay_ok`, `decision` |
+| `pack-delta` / `apply-delta` | `ospop_pack_delta` | serialize & stack `.ospop.safetensors`, optional `--jnsp` (`arXiv:2611.17103`) | `artifact_bytes`, `compression_vs_fp16`, `jnsp.order_invariant`, `round_trip_ok` |
+| `dwm` | `ospop_dwm` | Ablagent/DWMIP rank-1 directional edit + deployed-precision audit (`arXiv:2611.00665`) | `directional_attenuation`, `deployed_precision_drift`, `replay_ok`, `decision` |
 | `lens` | `ospop_lens` | ternary, heatmap, graph, diff, sparsity-histogram views | rendered output, round-trip flag |
 | `diff` / `prune` | `ospop_diff` / `ospop_prune` | reversible snapshot edit / ultra-graph reachability | `round_trip_ok`, kept/dropped counts |
 | `learn` / `explain` | `ospop_learn` / `ospop_explain` | 17 observed-checkpoint labs & ELI5 explainer | per-lesson runtime checkpoint verdict |

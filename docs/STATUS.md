@@ -16,7 +16,10 @@ here only with a command behind it.
 | real checkpoint numbers | `ospop --file examples/tiny-gpt2.safetensors --json quantize --group-size 32` | 3072 values, 768 B vs 12288 B, sparsity 0.425, mse 7.32e-05 (rmse 0.0086) |
 | ultra-graph submodule | `cargo test -p ospop-core` | zerocpu pack5/qdelta/dot paths pass, incl. scalar cross-check |
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
-| MCP server | `ospop-mcp` stdio handshake | 8 tools, `tools/call` succeeded |
+| MCP server | `ospop-mcp` stdio handshake | 10 tools, `tools/call` succeeded |
+| Walsh-Hadamard PTQ | `ospop quantize --hadamard --json` | `hadamard_orthogonal_ok: true`, verified on Qwen2.5-1.5B Layer-14 & Layer-8 |
+| RLVR trit-diff | `ospop trit-diff --json` | measures `flip_rate`, `sign_flips`, and 1.58b `delta_packed5_bytes` |
+| Qwen2.5-1.5B Colab T4 benchmarks | see `docs/BENCHMARKS.md` | Hadamard PTQ (−40.6% KL full / 13× at `k=8/28`), 1.58b GRPO diff (`25.0%` vs `20.8%` FP16 GRPO) |
 | browser kernel parity | `node scripts/check-parity.mjs` | sparsity exact at group 32/128/256, mse within 1e-3 |
 | site generation | `bash scripts/build-site.sh` | 17 lesson pages + index |
 | identity drift | `bash scripts/sync-owners.sh --check` | ok (3 owners, MIT OR Apache-2.0) |
@@ -48,8 +51,7 @@ download script needing positional `[VERSION] [DEST]` arguments.
 - **WASM build**: the browser kernel is hand-written JavaScript, not compiled from Rust.
   Parity is tested numerically; a `wasm-pack` build is a follow-on.
 - **Python package**: none published, no PyO3 bindings.
-- **Model quality**: no trained checkpoint is present, so there are no perplexity or
-  accuracy numbers in this repository. Size and RMSE numbers come from real computation.
+- **Model quality**: full `Qwen/Qwen2.5-1.5B-Instruct` Colab T4 Countdown reasoning benchmarks (Hadamard PTQ, Dr. GRPO, 1.58-bit ternary diff patching, and STE RLVR) are recorded in `docs/BENCHMARKS.md`; no large trained checkpoint is committed to git (only `examples/tiny-gpt2.safetensors`).
 
 ## Deliberately not claimed
 

@@ -110,3 +110,64 @@ pub fn dot(groups: &[Group], activations: &[f32]) -> Result<f32, String> {
     }
     Ok(output)
 }
+
+/// Measured trit-transition anatomy between two quantized weight tensors (e.g. base vs RLVR/fine-tuned).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TritFlipStats {
+    pub total: usize,
+    pub changed: usize,
+    pub sign_flips: usize,
+    pub boundary_flips: usize,
+    pub flip_rate: f64,
+    pub sign_flip_rate: f64,
+    pub sparsity_base: f64,
+    pub sparsity_target: f64,
+}
+
+/// Compare two equal-length trit slices and report exact transition statistics.
+///
+/// Rejects empty slices or mismatched lengths.
+pub fn trit_flip_stats(base: &[Trit], target: &[Trit]) -> Result<TritFlipStats, String> {
+    if base.is_empty() {
+        return Err("trit_flip_stats requires non-empty trit slices".into());
+    }
+    if base.len() != target.len() {
+        return Err(format!(
+            "trit length mismatch: base={} vs target={}",
+            base.len(),
+            target.len()
+        ));
+    }
+    let mut changed = 0usize;
+    let mut sign_flips = 0usize;
+    let mut boundary_flips = 0usize;
+    let mut zeros_base = 0usize;
+    let mut zeros_target = 0usize;
+
+    for (&b, &t) in base.iter().zip(target) {
+        if b == Trit::Zero {
+            zeros_base += 1;
+        }
+        if t == Trit::Zero {
+            zeros_target += 1;
+        }
+        if b != t {
+            changed += 1;
+            match (b, t) {
+                (Trit::Pos, Trit::Neg) | (Trit::Neg, Trit::Pos) => sign_flips += 1,
+                _ => boundary_flips += 1,
+            }
+        }
+    }
+    let total = base.len();
+    Ok(TritFlipStats {
+        total,
+        changed,
+        sign_flips,
+        boundary_flips,
+        flip_rate: changed as f64 / total as f64,
+        sign_flip_rate: sign_flips as f64 / total as f64,
+        sparsity_base: zeros_base as f64 / total as f64,
+        sparsity_target: zeros_target as f64 / total as f64,
+    })
+}

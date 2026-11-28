@@ -3,7 +3,7 @@
 
 use ospop_academy::{self, Lesson};
 use ospop_core::{
-    quantize,
+    hadamard, quantize,
     snapshot::{Edit, Snapshot},
     ternary::{self, Trit},
     ultragraph,
@@ -33,6 +33,16 @@ pub enum Program {
         group_size: usize,
         threshold: Threshold,
         scheme: Scheme,
+        /// Apply orthonormal Walsh-Hadamard pre-rotation (`W' = W H`) per group before quantizing.
+        hadamard: bool,
+    },
+    /// Compare two tensors in the snapshot through the ternary lens:
+    /// trit-flip anatomy (`0 <-> ±1`, `+1 <-> -1`) plus 1.58-bit ternary delta compression.
+    TritDiff {
+        base_tensor: String,
+        target_tensor: String,
+        group_size: usize,
+        hadamard: bool,
     },
     /// Structural view of one tensor slice.
     Lens { tensor: String, view: LensView },
@@ -159,14 +169,22 @@ impl Runtime {
                 group_size,
                 threshold,
                 scheme,
+                hadamard: use_hadamard,
             } => {
                 if *group_size == 0 {
                     return Err("group size must be positive".into());
                 }
-                let weights = self.tensor(tensor)?;
-                if weights.is_empty() {
+                let raw_weights = self.tensor(tensor)?;
+                if raw_weights.is_empty() {
                     return Err("tensor has no values".into());
                 }
+                let rotated;
+                let weights: &[f32] = if *use_hadamard {
+                    rotated = hadamard::fwht_blocks(raw_weights, *group_size)?;
+                    &rotated
+                } else {
+                    raw_weights
+                };
 
                 // Ternary applies the core Δ rule per group. Qdelta applies the
                 // ultra-graph A6P rule per value, so the trit decisions do not
@@ -193,6 +211,7 @@ impl Runtime {
 
                 // Per-group scale over the surviving weights, then reconstruction.
                 let mut scales = Vec::new();
+                let mut reconstructed = Vec::with_capacity(trits.len());
                 let mut zeros = 0usize;
                 let mut sq_error = 0.0f64;
                 let mut offset = 0usize;
@@ -217,12 +236,29 @@ impl Runtime {
                             Trit::Zero => 0.0,
                             Trit::Pos => scale,
                         };
+                        reconstructed.push(value as f32);
                         sq_error += (value - f64::from(*w)).powi(2);
                     }
                     scales.push(scale as f32);
                     offset += chunk.len();
                 }
                 let mse = sq_error / trits.len() as f64;
+
+                // When Hadamard pre-rotation is active, un-rotate the quantized tensor
+                // back to the original coordinate frame to verify orthogonal MSE parity.
+                let (unrotated_mse, hadamard_orthogonal_ok) = if *use_hadamard {
+                    let unrot = hadamard::fwht_blocks(&reconstructed, *group_size)?;
+                    let u_sq: f64 = unrot
+                        .iter()
+                        .zip(raw_weights)
+                        .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+                        .sum();
+                    let u_mse = u_sq / trits.len() as f64;
+                    let rel = (mse - u_mse).abs() / mse.max(1e-12);
+                    (Some(u_mse), Some(rel < 1e-4))
+                } else {
+                    (None, None)
+                };
 
                 // The ultra-graph kernel also runs the integer dot product; compare
                 // it against naive integer arithmetic so a mismatch is visible.
@@ -239,11 +275,12 @@ impl Runtime {
                     })
                     .sum();
 
-                Ok(json!({
+                let mut res = json!({
                     "op": "quantize",
                     "scheme": scheme_id,
                     "tensor": tensor,
                     "group_size": group_size,
+                    "hadamard": use_hadamard,
                     "values": trits.len(),
                     "groups": scales.len(),
                     "packed_bytes": ternary::pack(&trits).len(),
@@ -255,6 +292,100 @@ impl Runtime {
                     "max_scale": scales.iter().copied().fold(0.0f32, f32::max),
                     "ultragraph_dot_i8": packed,
                     "ultragraph_dot_matches_scalar": packed == naive,
+                });
+                if let (Some(u_mse), Some(ok)) = (unrotated_mse, hadamard_orthogonal_ok) {
+                    res["unrotated_mse"] = json!(u_mse);
+                    res["hadamard_orthogonal_ok"] = json!(ok);
+                }
+                Ok(res)
+            }
+            Program::TritDiff {
+                base_tensor,
+                target_tensor,
+                group_size,
+                hadamard: use_hadamard,
+            } => {
+                if *group_size == 0 {
+                    return Err("group size must be positive".into());
+                }
+                let base_raw = self.tensor(base_tensor)?;
+                let target_raw = self.tensor(target_tensor)?;
+                if base_raw.len() != target_raw.len() {
+                    return Err(format!(
+                        "tensor length mismatch: {base_tensor}={} vs {target_tensor}={}",
+                        base_raw.len(),
+                        target_raw.len()
+                    ));
+                }
+                if base_raw.is_empty() {
+                    return Err("tensor has no values".into());
+                }
+                let base_rot;
+                let target_rot;
+                let (base_w, target_w): (&[f32], &[f32]) = if *use_hadamard {
+                    base_rot = hadamard::fwht_blocks(base_raw, *group_size)?;
+                    target_rot = hadamard::fwht_blocks(target_raw, *group_size)?;
+                    (&base_rot, &target_rot)
+                } else {
+                    (base_raw, target_raw)
+                };
+
+                let base_trits: Vec<Trit> = quantize::quantize(base_w, *group_size, None)?
+                    .into_iter()
+                    .flat_map(|g| g.trits().to_vec())
+                    .collect();
+                let target_trits: Vec<Trit> = quantize::quantize(target_w, *group_size, None)?
+                    .into_iter()
+                    .flat_map(|g| g.trits().to_vec())
+                    .collect();
+                let flips = quantize::trit_flip_stats(&base_trits, &target_trits)?;
+
+                // Compress the weight delta (target - base) into 1.58-bit trits.
+                let delta_raw: Vec<f32> = target_raw
+                    .iter()
+                    .zip(base_raw)
+                    .map(|(t, b)| t - b)
+                    .collect();
+                let delta_rot;
+                let delta_w: &[f32] = if *use_hadamard {
+                    delta_rot = hadamard::fwht_blocks(&delta_raw, *group_size)?;
+                    &delta_rot
+                } else {
+                    &delta_raw
+                };
+                let delta_groups = quantize::quantize(delta_w, *group_size, None)?;
+                let delta_recon = quantize::reconstruct(&delta_groups);
+                let delta_trits: Vec<Trit> = delta_groups
+                    .iter()
+                    .flat_map(|g| g.trits().iter().copied())
+                    .collect();
+                let delta_mse = delta_recon
+                    .iter()
+                    .zip(delta_w)
+                    .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+                    .sum::<f64>()
+                    / delta_w.len() as f64;
+                let delta_zeros = delta_trits.iter().filter(|t| **t == Trit::Zero).count();
+
+                Ok(json!({
+                    "op": "trit_diff",
+                    "base_tensor": base_tensor,
+                    "target_tensor": target_tensor,
+                    "group_size": group_size,
+                    "hadamard": use_hadamard,
+                    "values": flips.total,
+                    "changed_trits": flips.changed,
+                    "boundary_flips": flips.boundary_flips,
+                    "sign_flips": flips.sign_flips,
+                    "flip_rate": flips.flip_rate,
+                    "sign_flip_rate": flips.sign_flip_rate,
+                    "sparsity_base": flips.sparsity_base,
+                    "sparsity_target": flips.sparsity_target,
+                    "delta_sparsity": delta_zeros as f64 / delta_trits.len() as f64,
+                    "delta_mse": delta_mse,
+                    "delta_float_bytes": delta_trits.len() * 4,
+                    "delta_packed_bytes": ternary::pack(&delta_trits).len(),
+                    "delta_packed5_bytes": ultragraph::pack5_trits(&delta_trits).len(),
                 }))
             }
             Program::Lens { tensor, view } => {
@@ -492,11 +623,48 @@ mod tests {
                 group_size: 128,
                 threshold: Threshold::Auto,
                 scheme: Scheme::Ternary,
+                hadamard: false,
             })
             .unwrap();
         assert!(v["sparsity"].as_f64().unwrap() >= 0.4);
         assert!(v["packed_bytes"].as_u64().unwrap() * 8 < v["float_bytes"].as_u64().unwrap());
         assert!(v["min_scale"].as_f64().unwrap() > 0.0);
+        assert_eq!(v["hadamard"], false);
+    }
+
+    #[test]
+    fn quantize_hadamard_proves_orthogonal_round_trip() {
+        let v = rt()
+            .execute(&Program::Quantize {
+                tensor: "layer.weight".into(),
+                group_size: 128,
+                threshold: Threshold::Auto,
+                scheme: Scheme::Ternary,
+                hadamard: true,
+            })
+            .unwrap();
+        assert_eq!(v["hadamard"], true);
+        assert_eq!(v["hadamard_orthogonal_ok"], true);
+        assert!(v["unrotated_mse"].as_f64().unwrap().is_finite());
+    }
+
+    #[test]
+    fn trit_diff_reports_flip_anatomy_and_delta_compression() {
+        let mut r = rt();
+        let v = r
+            .execute(&Program::TritDiff {
+                base_tensor: "layer.weight".into(),
+                target_tensor: "layer.weight".into(),
+                group_size: 128,
+                hadamard: false,
+            })
+            .unwrap();
+        assert_eq!(v["changed_trits"], 0);
+        assert_eq!(v["sign_flips"], 0);
+        assert_eq!(v["delta_mse"], 0.0);
+        assert!(
+            v["delta_packed5_bytes"].as_u64().unwrap() < v["delta_float_bytes"].as_u64().unwrap()
+        );
     }
 
     #[test]
@@ -557,6 +725,7 @@ mod tests {
                 group_size: 128,
                 threshold: Threshold::Auto,
                 scheme: Scheme::Ternary,
+                hadamard: false,
             })
             .is_err());
     }

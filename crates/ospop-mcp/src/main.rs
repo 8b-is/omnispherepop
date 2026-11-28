@@ -32,14 +32,25 @@ fn tools() -> Vec<Tool> {
         Tool { name: "ospop_inspect", description: "Snapshot identity and tensor shapes.", input: json!({ "type": "object", "properties": {} }) },
         Tool {
             name: "ospop_quantize",
-            description: "Ternary PTQ with per-group scales; returns sparsity, packed size, and reconstruction error.",
+            description: "Ternary PTQ with per-group scales (and optional Walsh-Hadamard pre-rotation); returns sparsity, packed size, and reconstruction error.",
             input: json!({ "type": "object", "properties": {
                 "tensor": tensor(),
                 "group_size": { "type": "integer", "default": 128 },
                 "threshold": { "type": "number", "description": "omit for auto (0.7 * mean |w|)" },
                 "scheme": { "type": "string", "enum": ["ternary", "qdelta"], "default": "ternary" },
-                "level": { "type": "integer", "description": "qdelta A6P detail level, 0..14" }
+                "level": { "type": "integer", "description": "qdelta A6P detail level, 0..14" },
+                "hadamard": { "type": "boolean", "default": false, "description": "apply orthonormal Walsh-Hadamard pre-rotation per group" }
             }, "required": ["tensor"] }),
+        },
+        Tool {
+            name: "ospop_trit_diff",
+            description: "Compare two tensors through the ternary lens (trit-flip anatomy plus 1.58-bit ternary delta compression).",
+            input: json!({ "type": "object", "properties": {
+                "base_tensor": tensor(),
+                "target_tensor": tensor(),
+                "group_size": { "type": "integer", "default": 128 },
+                "hadamard": { "type": "boolean", "default": false }
+            }, "required": ["base_tensor", "target_tensor"] }),
         },
         Tool {
             name: "ospop_lens",
@@ -87,6 +98,22 @@ fn call_tool(rt: &mut Runtime, name: &str, args: &Value) -> Result<Value, String
                 },
                 _ => Scheme::Ternary,
             },
+            hadamard: args
+                .get("hadamard")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        },
+        "ospop_trit_diff" => Program::TritDiff {
+            base_tensor: s("base_tensor", "layer.weight"),
+            target_tensor: s("target_tensor", "layer.weight"),
+            group_size: args
+                .get("group_size")
+                .and_then(Value::as_u64)
+                .unwrap_or(128) as usize,
+            hadamard: args
+                .get("hadamard")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         },
         "ospop_lens" => {
             let view = s("view", "ternary");
@@ -221,9 +248,9 @@ mod tests {
     #[test]
     fn catalog_matches_the_runtime() {
         let names: Vec<&str> = tools().iter().map(|t| t.name).collect();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         for t in &tools() {
-            let mut args = json!({ "tensor": "layer.weight", "view": "ternary", "topic": "ternary", "root": "layer.weight", "lesson": "wp.ternary" });
+            let mut args = json!({ "tensor": "layer.weight", "base_tensor": "layer.weight", "target_tensor": "layer.weight", "view": "ternary", "topic": "ternary", "root": "layer.weight", "lesson": "wp.ternary" });
             // A fresh session per tool: loading a file replaces the snapshot.
             let mut rt = Runtime::new();
             rt.load_demo().unwrap();

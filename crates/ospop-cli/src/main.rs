@@ -53,6 +53,21 @@ enum Command {
         /// A6P detail level for `--scheme qdelta` (0..14).
         #[arg(long)]
         level: Option<usize>,
+        /// Apply orthonormal Walsh-Hadamard pre-rotation (`W' = W H`) per group before quantizing.
+        #[arg(long)]
+        hadamard: bool,
+    },
+    /// Compare two tensors through the ternary lens (trit flips + 1.58-bit delta compression).
+    TritDiff {
+        #[arg(long, default_value = "layer.weight")]
+        base: String,
+        #[arg(long, default_value = "layer.weight")]
+        target: String,
+        #[arg(long, default_value_t = 128)]
+        group_size: usize,
+        /// Apply Walsh-Hadamard pre-rotation before comparing trits and compressing the delta.
+        #[arg(long)]
+        hadamard: bool,
     },
     /// Render one tensor through a view.
     Lens {
@@ -120,11 +135,16 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             );
             let _ = writeln!(
                 out,
-                "sparsity {:.1}%  mse {:.4}  scale range [{:.4}, {:.4}]",
+                "sparsity {:.1}%  mse {:.4}  scale range [{:.4}, {:.4}]{}",
                 sparsity * 100.0,
                 value["mse"].as_f64().unwrap_or(0.0),
                 value["min_scale"].as_f64().unwrap_or(0.0),
-                value["max_scale"].as_f64().unwrap_or(0.0)
+                value["max_scale"].as_f64().unwrap_or(0.0),
+                if value["hadamard"] == true {
+                    format!("  hadamard ok={}", value["hadamard_orthogonal_ok"])
+                } else {
+                    String::new()
+                }
             );
             if eli5 {
                 let _ = writeln!(
@@ -195,6 +215,32 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             if eli5 {
                 let _ = writeln!(out, "\nELI5: this is one slice of the model seen through one lens; same weights, different question.");
             }
+        }
+        "trit_diff" => {
+            let _ = writeln!(
+                out,
+                "trit-diff {} -> {} (group {}{}): {} / {} changed ({:.3}% flip, {} direct sign flips)",
+                value["base_tensor"].as_str().unwrap_or("?"),
+                value["target_tensor"].as_str().unwrap_or("?"),
+                value["group_size"].as_u64().unwrap_or(0),
+                if value["hadamard"] == true {
+                    ", hadamard"
+                } else {
+                    ""
+                },
+                value["changed_trits"].as_u64().unwrap_or(0),
+                value["values"].as_u64().unwrap_or(0),
+                value["flip_rate"].as_f64().unwrap_or(0.0) * 100.0,
+                value["sign_flips"].as_u64().unwrap_or(0)
+            );
+            let _ = writeln!(
+                out,
+                "1.58b delta: {} B (5-trit) vs {} B (f32)  delta_sparsity {:.1}%  delta_mse {:.3e}",
+                value["delta_packed5_bytes"].as_u64().unwrap_or(0),
+                value["delta_float_bytes"].as_u64().unwrap_or(0),
+                value["delta_sparsity"].as_f64().unwrap_or(0.0) * 100.0,
+                value["delta_mse"].as_f64().unwrap_or(0.0)
+            );
         }
         "diff" => {
             let _ = writeln!(
@@ -311,6 +357,7 @@ fn run() -> Result<(), String> {
             threshold,
             scheme,
             level,
+            hadamard,
         } => {
             let scheme = match scheme.as_str() {
                 "ternary" => Scheme::Ternary,
@@ -325,10 +372,25 @@ fn run() -> Result<(), String> {
                     group_size,
                     threshold: threshold.map_or(Threshold::Auto, Threshold::Fixed),
                     scheme,
+                    hadamard,
                 },
                 None,
             )
         }
+        Command::TritDiff {
+            base,
+            target,
+            group_size,
+            hadamard,
+        } => (
+            Program::TritDiff {
+                base_tensor: base,
+                target_tensor: target,
+                group_size,
+                hadamard,
+            },
+            None,
+        ),
         Command::Lens { tensor, view } => {
             let view = LensView::parse(&view).ok_or_else(|| format!("unknown view {view}"))?;
             (Program::Lens { tensor, view }, None)

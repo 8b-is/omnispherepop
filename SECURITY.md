@@ -18,7 +18,7 @@ reproduction. If the report concerns a dependency, name the crate and version.
 
 Security hotfixes bypass the normal 72-hour lazy-consensus merge window described in
 `GOVERNANCE.md`; any single owner may merge a fix and report it to the council within 24
-hours. A mutual product must not deadlock on a CVE.
+hours. A project with several maintainers must not deadlock on a CVE.
 
 ## Scope notes
 

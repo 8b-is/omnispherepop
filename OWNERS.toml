@@ -7,7 +7,7 @@ name = "omnispherepop"
 org = "8b-is"
 repo = "https://codeberg.org/8b-is/omnispherepop"
 license = "MIT OR Apache-2.0"
-copyright = "Copyright 2026 Peter Lodri Sec, 88B (8b-is), Standard Galactic"
+copyright = "Copyright 2026 the Omnispherepop contributors"
 
 # Codeberg is canonical because the repository exists there and the project is
 # jointly owned. GitHub mirrors exist for reach; they receive the same tags.
@@ -27,10 +27,10 @@ name = "Peter Lodri Sec"
 github = "PeterLodriSec"
 
 [[owner]]
-name = "88B"
-org = "8b-is"
+name = "8b.is"
+url = "https://8b.is"
 github = "8b-is"
 
 [[owner]]
 name = "Standard Galactic"
-github = "StandardGalactic"
+github = "standardgalactic"

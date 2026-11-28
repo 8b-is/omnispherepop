@@ -60,6 +60,62 @@ pub fn fwht_blocks(weights: &[f32], block_size: usize) -> Result<Vec<f32>, Strin
     Ok(out)
 }
 
+/// Apply a two-sided orthonormal block-wise Walsh-Hadamard transform `H_L W H_R`
+/// to a row-major `rows x cols` matrix (block size `block_size` on both axes).
+///
+/// Self-inverse (`fwht_2d(&fwht_2d(w, r, c, g)?, r, c, g)? ≈ w`) and L2-preserving.
+/// Rejects invalid `block_size`, zero/mismatched dimensions, dimensions not divisible
+/// by `block_size`, or non-finite values.
+pub fn fwht_2d(
+    weights: &[f32],
+    rows: usize,
+    cols: usize,
+    block_size: usize,
+) -> Result<Vec<f32>, String> {
+    if rows == 0 || cols == 0 {
+        return Err(format!(
+            "hadamard 2d dimensions must be positive, got {rows}x{cols}"
+        ));
+    }
+    let expected = rows
+        .checked_mul(cols)
+        .ok_or_else(|| format!("hadamard 2d shape overflow: {rows}x{cols}"))?;
+    if weights.len() != expected {
+        return Err(format!(
+            "hadamard 2d length mismatch: got {} values for {rows}x{cols} (expected {expected})",
+            weights.len()
+        ));
+    }
+    if block_size == 0 || !block_size.is_power_of_two() {
+        return Err(format!(
+            "hadamard block_size must be a positive power of two, got {block_size}"
+        ));
+    }
+    if rows % block_size != 0 || cols % block_size != 0 {
+        return Err(format!(
+            "hadamard 2d shape {rows}x{cols} is not divisible by block_size {block_size}"
+        ));
+    }
+
+    // 1. Right-multiply (along rows / input channels).
+    let right = fwht_blocks(weights, block_size)?;
+    // 2. Transpose -> transform columns -> transpose back.
+    let mut transposed = vec![0.0f32; expected];
+    for r in 0..rows {
+        for c in 0..cols {
+            transposed[c * rows + r] = right[r * cols + c];
+        }
+    }
+    let left_t = fwht_blocks(&transposed, block_size)?;
+    let mut out = vec![0.0f32; expected];
+    for r in 0..rows {
+        for c in 0..cols {
+            out[r * cols + c] = left_t[c * rows + r];
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,10 +182,34 @@ mod tests {
     }
 
     #[test]
+    fn fwht_2d_is_self_inverse_and_preserves_l2_norm() {
+        let rows = 32;
+        let cols = 32;
+        let input: Vec<f32> = (0..rows * cols)
+            .map(|i| ((i as f32 * 0.29).cos()) * 1.7 + 0.1)
+            .collect();
+        let rotated = fwht_2d(&input, rows, cols, 16).unwrap();
+        let restored = fwht_2d(&rotated, rows, cols, 16).unwrap();
+
+        let norm_in: f64 = input.iter().map(|x| f64::from(*x).powi(2)).sum();
+        let norm_rot: f64 = rotated.iter().map(|x| f64::from(*x).powi(2)).sum();
+        assert!((norm_in - norm_rot).abs() < 1e-3, "{norm_in} vs {norm_rot}");
+
+        let max_err = input
+            .iter()
+            .zip(&restored)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_err < 1e-5, "2d round-trip max_err={max_err}");
+    }
+
+    #[test]
     fn fwht_rejects_bad_block_size_length_and_nonfinite() {
         assert!(fwht_blocks(&[1.0; 128], 0).is_err());
         assert!(fwht_blocks(&[1.0; 128], 96).is_err());
         assert!(fwht_blocks(&[1.0; 100], 64).is_err());
         assert!(fwht_blocks(&[f32::NAN, 0.0, 0.0, 0.0], 4).is_err());
+        assert!(fwht_2d(&[1.0; 64], 8, 8, 16).is_err());
+        assert!(fwht_2d(&[1.0; 64], 4, 8, 4).is_err());
     }
 }

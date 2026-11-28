@@ -15,7 +15,7 @@ const VERSION: &str = concat!(
     "ospop ",
     env!("CARGO_PKG_VERSION"),
     "\nOmnispherepop: weight programming for humans and agents",
-    "\n(c) 2026 Peter Lodri Sec, 88B (8b-is), Standard Galactic",
+    "\nCopyright 2026 the Omnispherepop contributors",
     "\nSPDX-License-Identifier: MIT OR Apache-2.0",
 );
 
@@ -53,9 +53,12 @@ enum Command {
         /// A6P detail level for `--scheme qdelta` (0..14).
         #[arg(long)]
         level: Option<usize>,
-        /// Apply orthonormal Walsh-Hadamard pre-rotation (`W' = W H`) per group before quantizing.
+        /// Apply 1-sided orthonormal Walsh-Hadamard pre-rotation (`W' = W H`) per group.
         #[arg(long)]
         hadamard: bool,
+        /// Apply 2-sided Walsh-Hadamard (`H_L W H_R`) given the matrix row count.
+        #[arg(long, value_name = "ROWS")]
+        hadamard_2d: Option<usize>,
     },
     /// Compare two tensors through the ternary lens (trit flips + 1.58-bit delta compression).
     TritDiff {
@@ -141,7 +144,11 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
                 value["min_scale"].as_f64().unwrap_or(0.0),
                 value["max_scale"].as_f64().unwrap_or(0.0),
                 if value["hadamard"] == true {
-                    format!("  hadamard ok={}", value["hadamard_orthogonal_ok"])
+                    format!(
+                        "  hadamard({}) ok={}",
+                        value["hadamard_mode"].as_str().unwrap_or("1d"),
+                        value["hadamard_orthogonal_ok"]
+                    )
                 } else {
                     String::new()
                 }
@@ -235,11 +242,12 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             );
             let _ = writeln!(
                 out,
-                "1.58b delta: {} B (5-trit) vs {} B (f32)  delta_sparsity {:.1}%  delta_mse {:.3e}",
+                "1.58b delta: {} B (5-trit) vs {} B (f32)  delta_sparsity {:.1}%  delta_mse {:.3e}  energy_retained {:.1}%",
                 value["delta_packed5_bytes"].as_u64().unwrap_or(0),
                 value["delta_float_bytes"].as_u64().unwrap_or(0),
                 value["delta_sparsity"].as_f64().unwrap_or(0.0) * 100.0,
-                value["delta_mse"].as_f64().unwrap_or(0.0)
+                value["delta_mse"].as_f64().unwrap_or(0.0),
+                value["delta_energy_retained"].as_f64().unwrap_or(0.0) * 100.0
             );
         }
         "diff" => {
@@ -358,6 +366,7 @@ fn run() -> Result<(), String> {
             scheme,
             level,
             hadamard,
+            hadamard_2d,
         } => {
             let scheme = match scheme.as_str() {
                 "ternary" => Scheme::Ternary,
@@ -373,6 +382,7 @@ fn run() -> Result<(), String> {
                     threshold: threshold.map_or(Threshold::Auto, Threshold::Fixed),
                     scheme,
                     hadamard,
+                    hadamard_2d_rows: hadamard_2d,
                 },
                 None,
             )

@@ -4,8 +4,8 @@
 > reversible weight diffs, and an academy that teaches by making you move real
 > weights. Rust core, thin adapters, zero accounts, zero telemetry.
 
-Omnispherepop is a mutual product of Peter Lodri Sec, 88B (8b-is), and Standard
-Galactic. Licensed MIT OR Apache-2.0.
+Omnispherepop is built with 8b.is (https://8b.is) and Standard Galactic
+(https://github.com/standardgalactic), and licensed MIT OR Apache-2.0.
 
 ## What this file is
 
@@ -29,27 +29,33 @@ when they disagree.
   packed bytes, and RMSE computed from the data.
 - Two calibrations: `ternary` (Δ = 0.7·mean|w| per group) and `qdelta` (the
   ultra-graph A6P Q16.16 rule, from the `zerocpu` submodule).
+- Orthonormal block-wise Walsh-Hadamard pre-rotation (`--hadamard` 1D `W H` and
+  `--hadamard-2d` 2D `H_L W H_R`) verified with orthogonal MSE round-trip checks.
+- RLVR / fine-tuning trit-flip anatomy and 1.58-bit ternary delta patching
+  (`ospop trit-diff`, `ospop_trit_diff`) measuring `flip_rate`, `sign_flips`,
+  5-trit compressed delta bytes, and `delta_energy_retained`.
 - Two ternary packings: 4 trits per byte (core) and 5 trits per byte (ultra-graph).
 - Immutable content-addressed snapshots with reversible diffs.
 - Ultra-graphs with set-to-set edges and fixed-point reachability.
 - safetensors reading for dense F32/F16/BF16 tensors, with strict rejection of
   unsupported dtypes, overlapping ranges, and non-finite payloads.
-- A committed real checkpoint, `examples/tiny-gpt2.safetensors`, used by tests.
-- MCP server over stdio with nine tools; ACP, desktop, and WASM are not built.
+- A committed real checkpoint, `examples/tiny-gpt2.safetensors`, used by tests, plus
+  empirical `Qwen/Qwen2.5-1.5B-Instruct` Colab T4 benchmarks in `docs/BENCHMARKS.md`.
+- MCP server over stdio with ten tools; ACP, desktop, and WASM are not built.
 - A static site with a browser reference kernel that is parity-checked against Rust.
 
 ## Not available
 
 No desktop app, no Python package on PyPI, no WASM build, no native installers, no
-ACP endpoint, no GGUF reader, no trained model, and no published quality benchmark.
+ACP endpoint, no GGUF reader, and no large trained weights committed to git.
 `docs/STATUS.md` records these as open rather than done.
 
 ## Machine-readable entry points
 
-- MCP: run `ospop-mcp` and speak JSON-RPC over stdio. `tools/list` returns nine
+- MCP: run `ospop-mcp` and speak JSON-RPC over stdio. `tools/list` returns ten
   tools: `ospop_load_demo`, `ospop_load_safetensors`, `ospop_inspect`,
-  `ospop_quantize`, `ospop_lens`, `ospop_prune`, `ospop_diff`, `ospop_explain`,
-  `ospop_learn`.
+  `ospop_quantize`, `ospop_trit_diff`, `ospop_lens`, `ospop_prune`, `ospop_diff`,
+  `ospop_explain`, `ospop_learn`.
 - CLI: every command has a `--json` form; parse it instead of the text output.
   `ospop learn --json` returns the whole curriculum with checkpoints.
 - Agent plugin: `agent-plugin/` contains a plugin manifest, MCP wiring, and skills
@@ -58,5 +64,5 @@ ACP endpoint, no GGUF reader, no trained model, and no published quality benchma
 ## Citation
 
 ```
-Omnispherepop — a mutual product of Peter Lodri Sec, 88B (8b-is), Standard Galactic
+Built with 8b.is (https://8b.is) and Standard Galactic (https://github.com/standardgalactic)
 ```

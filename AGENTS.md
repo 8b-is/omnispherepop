@@ -1,8 +1,9 @@
 # AGENTS.md — instructions for coding agents in this repository
 
-Omnispherepop is a mutual product of Peter Lodri Sec, 88B (8b-is), and Standard
-Galactic. Identity lives in `OWNERS.toml`; do not hardcode owner names, the repo
-URL, or the license string anywhere else.
+Omnispherepop is built with [8b.is](https://8b.is) and
+[Standard Galactic](https://github.com/standardgalactic). Identity and contacts live
+in `OWNERS.toml`; do not hardcode owner names, the repo URL, or the license string
+anywhere else.
 
 ## Read first
 

@@ -1,7 +1,8 @@
 # Contributor License Agreement
 
-Omnispherepop is a mutual product of Peter Lodri Sec, 88B (8b-is), and Standard
-Galactic. To keep the codebase licensable to all users under `MIT OR Apache-2.0`, and
+Omnispherepop is built with 8b.is (https://8b.is) and Standard Galactic
+(https://github.com/standardgalactic). To keep the codebase licensable to all users
+under `MIT OR Apache-2.0`, and
 to keep a path open for a jointly governed cloud service, contributors agree to this
 lightweight CLA.
 

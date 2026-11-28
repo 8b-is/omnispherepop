@@ -17,7 +17,7 @@ field() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" OWNERS.toml | head -1; }
 org=$(field org)
 repo=$(field repo)
 license_line=$(field license)
-copyright_holders=$(sed -n 's/^copyright = "Copyright [0-9-]* //p' OWNERS.toml | head -1 | sed 's/"$//')
+copyright_holders=$(sed -n 's/^copyright = "//p' OWNERS.toml | head -1 | sed 's/"$//')
 
 handles=()
 names=()

@@ -17,8 +17,8 @@ here only with a command behind it.
 | ultra-graph submodule | `cargo test -p ospop-core` | zerocpu pack5/qdelta/dot paths pass, incl. scalar cross-check |
 | all 17 lesson checkpoints | `ospop learn <id> --json` per lesson | 17/17 `checkpoint_passed: true` |
 | MCP server | `ospop-mcp` stdio handshake | 10 tools, `tools/call` succeeded |
-| Walsh-Hadamard PTQ | `ospop quantize --hadamard --json` | `hadamard_orthogonal_ok: true`, verified on Qwen2.5-1.5B Layer-14 & Layer-8 |
-| RLVR trit-diff | `ospop trit-diff --json` | measures `flip_rate`, `sign_flips`, and 1.58b `delta_packed5_bytes` |
+| Walsh-Hadamard PTQ (1D & 2D) | `ospop quantize --hadamard --json` & `--hadamard-2d` | `hadamard_orthogonal_ok: true` for both `1d` (`W H`) and `2d` (`H_L W H_R`), verified on Qwen2.5-1.5B |
+| RLVR trit-diff & 1.58b patch | `ospop trit-diff --json` | measures `flip_rate`, `sign_flips`, 1.58b `delta_packed5_bytes`, and `delta_energy_retained` |
 | Qwen2.5-1.5B Colab T4 benchmarks | see `docs/BENCHMARKS.md` | Hadamard PTQ (−40.6% KL full / 13× at `k=8/28`), 1.58b GRPO diff (`25.0%` vs `20.8%` FP16 GRPO) |
 | browser kernel parity | `node scripts/check-parity.mjs` | sparsity exact at group 32/128/256, mse within 1e-3 |
 | site generation | `bash scripts/build-site.sh` | 17 lesson pages + index |

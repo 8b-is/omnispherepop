@@ -171,3 +171,64 @@ pub fn trit_flip_stats(base: &[Trit], target: &[Trit]) -> Result<TritFlipStats, 
         sparsity_target: zeros_target as f64 / total as f64,
     })
 }
+
+/// Result of compressing a dense update `ΔW = target - base` into 1.58-bit ternary trits
+/// and applying `W_base + ospop(ΔW)`.
+#[derive(Debug, Clone)]
+pub struct TernaryDeltaPatch {
+    pub patched: Vec<f32>,
+    pub delta_trits: Vec<Trit>,
+    pub raw_delta_mse: f64,
+    pub patched_mse_vs_target: f64,
+    pub energy_retained: f64,
+}
+
+/// Quantize only the weight update `target - base` into per-group ternary trits and apply
+/// `base + reconstruct(ospop(target - base))`.
+///
+/// Rejects mismatched lengths, empty slices, zero `group_size`, or non-finite inputs.
+pub fn ternary_delta_patch(
+    base: &[f32],
+    target: &[f32],
+    group_size: usize,
+) -> Result<TernaryDeltaPatch, String> {
+    if base.is_empty() {
+        return Err("ternary_delta_patch requires non-empty slices".into());
+    }
+    if base.len() != target.len() {
+        return Err(format!(
+            "ternary_delta_patch length mismatch: base={} vs target={}",
+            base.len(),
+            target.len()
+        ));
+    }
+    let delta: Vec<f32> = target.iter().zip(base).map(|(t, b)| t - b).collect();
+    let groups = quantize(&delta, group_size, None)?;
+    let recon_delta = reconstruct(&groups);
+    let delta_trits: Vec<Trit> = groups
+        .iter()
+        .flat_map(|g| g.trits().iter().copied())
+        .collect();
+
+    let n = base.len() as f64;
+    let raw_delta_mse = delta.iter().map(|d| f64::from(*d).powi(2)).sum::<f64>() / n;
+    let patched: Vec<f32> = base.iter().zip(&recon_delta).map(|(b, d)| b + d).collect();
+    let patched_mse_vs_target = patched
+        .iter()
+        .zip(target)
+        .map(|(p, t)| (f64::from(*p) - f64::from(*t)).powi(2))
+        .sum::<f64>()
+        / n;
+    let energy_retained = if raw_delta_mse > 0.0 {
+        (1.0 - patched_mse_vs_target / raw_delta_mse).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    Ok(TernaryDeltaPatch {
+        patched,
+        delta_trits,
+        raw_delta_mse,
+        patched_mse_vs_target,
+        energy_retained,
+    })
+}

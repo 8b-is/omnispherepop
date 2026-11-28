@@ -39,7 +39,8 @@ fn tools() -> Vec<Tool> {
                 "threshold": { "type": "number", "description": "omit for auto (0.7 * mean |w|)" },
                 "scheme": { "type": "string", "enum": ["ternary", "qdelta"], "default": "ternary" },
                 "level": { "type": "integer", "description": "qdelta A6P detail level, 0..14" },
-                "hadamard": { "type": "boolean", "default": false, "description": "apply orthonormal Walsh-Hadamard pre-rotation per group" }
+                "hadamard": { "type": "boolean", "default": false, "description": "apply 1-sided orthonormal Walsh-Hadamard pre-rotation per group" },
+                "hadamard_2d_rows": { "type": "integer", "description": "optional matrix row count for 2-sided Walsh-Hadamard (H_L W H_R)" }
             }, "required": ["tensor"] }),
         },
         Tool {
@@ -102,6 +103,10 @@ fn call_tool(rt: &mut Runtime, name: &str, args: &Value) -> Result<Value, String
                 .get("hadamard")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            hadamard_2d_rows: args
+                .get("hadamard_2d_rows")
+                .and_then(Value::as_u64)
+                .map(|r| r as usize),
         },
         "ospop_trit_diff" => Program::TritDiff {
             base_tensor: s("base_tensor", "layer.weight"),

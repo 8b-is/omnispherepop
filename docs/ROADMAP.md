@@ -20,17 +20,19 @@ tier above it starts.
 - 5-trit packing and the A6P quantizer via the `ultra-graph` submodule
 - A committed real checkpoint (`examples/tiny-gpt2.safetensors`) under test
 
-## Next tier — model file IO (unblocks everything below)
+## Now (third tier, landed in v1.1.0)
 
-- safetensors *writer* with quantized sidecar scales, so a ternarized tensor can be
-  written back instead of only measured
-- GGUF reader for a validated subset with explicit rejection of quantized block
-  encodings
-- Hash-verified chunk storage behind the snapshot format, so the current canonical
-  demo encoding is superseded rather than extended
-- A trained, licensed, small checkpoint committed for the academy labs, replacing both
-  the generated demo weights and the randomly initialized file; academy lessons keep
-  their checkpoints and gain real RMSE numbers
+- Orthonormal block-wise Walsh-Hadamard pre-rotation (`--hadamard` 1D `W H` and `--hadamard-2d` 2D `H_L W H_R`) in `ospop-core` with verified orthogonal MSE parity
+- `ospop trit-diff` + `ospop_trit_diff` (MCP tool #10): RLVR / fine-tuning trit-flip anatomy (`0 <-> ±1`, `+1 <-> -1`) plus 1.58-bit ternary delta patching (`W_base + ospop(ΔW)`) and energy retention
+- Empirical `Qwen/Qwen2.5-1.5B-Instruct` Colab T4 benchmarks in `docs/BENCHMARKS.md` (13× KL reduction at `k=8/28` with 1D Hadamard, −40.6% KL at `28/28` with 2D Hadamard, and 1.58-bit `ospop` ternary RLVR diffs outperforming dense FP16 Dr. GRPO: `25.0%` vs `20.8%`)
+
+## Next tracks — model file IO & empirically driven weight programming
+
+- **Track 1 — Portable 1.58-bit `.ospop.safetensors` delta writer:** serialize 5-trit packed RLVR diffs + FP32 group scales so a 303 MB 1.58-bit reasoning patch (`W_base + ospop(ΔW)`) can be applied directly at inference time
+- **Track 2 — Activation-aware SmoothQuant + Hadamard fusion:** combine per-channel activation scaling with `W H` to push full 28/28 zero-shot 1.6-bpw PTQ past the accuracy cliff without recovery training
+- **Track 3 — FP16-warm-started STE Ternary-Aware RLVR:** initialize STE from FP16 Binary-GRPO (`20.8%`) instead of cold-starting from zero-shot ternary (eliminating the greedy format drift observed in Run 2)
+- **Track 4 — Sensitivity-gated hybrid + contrastive residual steering:** pair `L12–L14` sensitivity protection + `had1` (`k=8/28`) with `L22` contrastive reasoning steering vectors
+- safetensors *writer* with quantized sidecar scales, GGUF reader for a validated subset, and hash-verified chunk storage behind the snapshot format
 
 ## Then — surfaces
 

@@ -59,3 +59,51 @@ Verified on exported real 256×256 (`65,536` F32 values, `512` groups of `128`) 
   - `ospop --file ospop_grpo_layer14.safetensors trit-diff --base layer14.o_proj.base --target layer14.o_proj.grpo --group-size 128`: `144 / 65,536` changed (`0.220%` flip, `0` sign flips), 1.58b `delta_mse = 8.439e-10`. With `--hadamard`: `124 / 65,536` changed (`0.189%` flip, `0` sign flips).
 - **Run 2 Layer-8 STE (`o_proj`):**
   - `ospop --file ospop_ste_verify.safetensors trit-diff --base layer8.o_proj.base --target layer8.o_proj.ste_post --group-size 128 --hadamard`: `33 / 65,536` changed (`0.050%` flip, `0` direct sign flips), `delta_sparsity = 38.5%`, `delta_packed5_bytes = 13,108 B`.
+
+---
+
+## 4. SmoothQuant + Walsh-Hadamard Fusion (`SQ(α) + had1`)
+
+Applying per-channel SmoothQuant activation migration (`s_j = max|X_j|^α / max|W_j|^{1-α}`) before 1-sided Walsh-Hadamard rotation (`W' = (W · diag(s)) H_128`) across all 28 layers (`k = 28/28`, zero-shot 1.6-bpw PTQ):
+
+| Fusion Mode | `α` | Full `28/28` KL | Mean Sparsity | Notes |
+|---|---:|---:|---:|---|
+| `plain` | 0.0 | 11.757 | 43.3% | Baseline zero-shot `ospop` |
+| `plain + SQ` | 0.5 | 13.856 | 44.4% | SQ alone worsens plain ternary |
+| `had1` | 0.0 | 10.394 | 42.2% | 1D Hadamard alone |
+| `had2` | 0.0 | 6.982 | 42.2% | 2D Hadamard alone |
+| `SQ + had1` | 0.3 | 6.673 | 42.2% | Beats `had2` with 1-sided transform |
+| **`SQ + had1`** | **0.5** | **2.944** | **42.1%** | **4.0× lower full-model KL than plain** |
+| `SQ + had1` | 0.7 | 11.198 | 42.0% | Over-migrates weight variance |
+
+SmoothQuant (`α=0.5`) only unlocks its 4.0× KL reduction when paired with 1-sided input-channel Hadamard rotation (`had1`): smoothing balances channel scales while `H_128` spreads remaining spikes across the 128-wide quantization group (`k=4/28` global KL drops to `0.142`).
+
+---
+
+## 5. `s³` Cooperative MARL × Omnispherepop 1.58-Bit Swarm Diff (`HuggingFaceSwarms/s3-maze`)
+
+Inspired by *s³: Scaling Small Swarms* (`arXiv:2611.08615`), we trained `Qwen/Qwen2.5-1.5B-Instruct` (`r=16` LoRA, 28 steps Dr. GRPO, `G=3` swarms/maze, `6.5 min` on a free Tesla T4) **exclusively on `N=2` swarms** across 20 training trees from `HuggingFaceSwarms/s3-maze`, then evaluated zero-shot team-size scaling (`N=2 → N=4 → N=6`) and **1.58-bit `ospop` ternary MARL diffs** on 12 held-out trees (24 episodes each):
+
+| Regime (12 unseen `s3-maze` trees, 24 ep each) | Solve Rate | Mean Steps | Redundancy | Posts / ep | Mean Reward |
+|---|---:|---:|---:|---:|---:|
+| `1. FP16 Base Solo (N=1)` | 33.3% | 10.3 | 56.0% | 0.0 | +0.641 |
+| `2. FP16 Base Shared-Board (N=2)` | 29.2% | 10.6 | 67.6% | 18.3 | +0.261 |
+| `3. FP16 Base Uncoord Best-of-4 (N=4)` | 50.0% | 8.8 | 74.7% | 0.0 | +0.792 |
+| `4. FP16 Base Shared-Board (N=4)` | 33.3% | 10.6 | 80.8% | 37.4 | −0.087 |
+| `5. FP16 s³-MARL Swarm (N=2, trained)` | 91.7% | 8.0 | **34.4%** | 0.0 | +1.377 |
+| `6. FP16 s³-MARL Swarm (N=4, 2× scaling)` | 95.8% | 5.7 | 50.9% | 0.0 | +1.441 |
+| `7. FP16 s³-MARL Swarm (N=6, 3× scaling)` | **100.0%** | **4.7** | 55.8% | 0.0 | +1.499 |
+| **`8. FP16 Base + ospop 1.58b s³-MARL Diff (N=4)`** | **100.0%** | **5.2** | **44.3%** | **0.0** | **+1.520** |
+| **`9. FP16 Base + ospop 1.58b s³-MARL Diff (N=6)`** | **100.0%** | 4.9 | 59.9% | 0.0 | +1.476 |
+| `10. ospop SQ+had1 (4/28) + 1.58b MARL Diff (N=4)` | 66.7% | 7.3 | 57.8% | 12.2 | +1.012 |
+
+### MARL vs Math-RLVR Trit-Flip Anatomy & Multi-Skill `.ospop.safetensors` Stacking
+
+- **1.58-bit ternary MARL diff beats full FP16 MARL:** At `N=4`, `FP16 Base + ospop 1.58b s³-MARL Diff` hit **`100.0%` solve** (`5.2` steps, `44.3%` redundancy, `+1.520` reward), beating dense FP16 MARL (`95.8%`, `5.7` steps, `50.9%` redundancy, `+1.441` reward) while cutting patch storage **88.4% vs FP16**.
+- **Behavioral note:** Under the spam-penalized cooperative reward, `s³`-MARL eliminated zero-shot shared-board chatter (`37.4 → 0.0` posts/ep) and learned silent, non-backtracking divergent tree exploration that scales cleanly from `N=2` (`91.7%`) to `N=6` (`100.0%`, `4.7` steps).
+- **Global MARL trit-flip rate:** `0.054%` (`0.00000%` direct `+1 ↔ -1` sign flips). Attention again flipped **2.75× more than `down_proj`**: `o_proj` `0.077%` ≈ `k_proj` `0.077%` > `q_proj` `0.075%` > `v_proj` `0.066%` > `up_proj` `0.063%` ≈ `gate_proj` `0.063%` ≫ `down_proj` `0.028%`.
+- **Disjoint depth bands + near-exact orthogonality:** Math RLVR peaked in **`L12–L14`**, whereas cooperative MARL peaked deeper in **`L14–L19`** (`L14: 0.059%`, `L19: 0.059%`, `L16: 0.058%`, `L18: 0.058%`, `L17: 0.057%`). Even on shared Layer 14, the two RL updates are nearly orthogonal (`cos(ΔW_math, ΔW_marl) = -0.00015` on `o_proj`, `+0.00038` on `down_proj`).
+- **Direct Rust `ospop v1.2.0` CLI verification (`ospop.delta.pack5.v1`):**
+  - `ospop --file ospop_s3_marl_layer14.safetensors pack-delta --base layer14.o_proj.base --target layer14.o_proj.s3_marl --group-size 128 --out layer14_o_proj_s3_marl.ospop.safetensors`: `15,478 B` vs `262,144 B` F32 (**94.1% smaller vs F32, 88.2% vs FP16**), `energy_retained = 82.3%`, `patched_mse = 1.940e-10`, `round_trip = true`.
+  - Multi-skill patch stacking (`apply-delta --patch layer14_o_proj_grpo.ospop.safetensors --patch layer14_o_proj_s3_marl.ospop.safetensors`): `stacked 2 patch(es) (30,956 B total), applied_delta_mse = 4.688e-9, ok = true`.
+- **Public dataset & portable patches:** `https://huggingface.co/datasets/eightb/omnispherepop-benchmarks`

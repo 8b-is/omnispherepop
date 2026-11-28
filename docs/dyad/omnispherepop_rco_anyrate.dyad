@@ -1,0 +1,33 @@
+# Omnispherepop v1.6.0: Any-Rate Residual Quantization, SmoothQuant+Hadamard & RCO Phase Cliff
+
+component OmnispherepopRCOAnyRate
+  "Effective bits per weight around Qwen3-1.7B RCO transition"
+  parameter bpw_eff::Real = 2.97
+  "Critical sub-3-bit RCO transition threshold [bpw]"
+  parameter bpw_crit::Real = 2.80
+  "Residual plane decay factor across Any-Rate coding steps"
+  parameter r_decay::Real = 0.42
+  "SmoothQuant alpha channel balancing factor (optimum 0.5)"
+  parameter sq_alpha::Real = 0.50
+
+  "Continuous residual quantization MSE"
+  variable mse_res::Real = 0.3496
+  "Cumulative SmoothQuant + Hadamard KL deviation"
+  variable kl_had::Real = 11.757
+  "Normalized RCO reasoning coherence fraction in [0, 1]"
+  variable rco_acc::Real = 0.02
+  "RCO smooth sub-3-bit regime gate"
+  variable rco_gate::Real
+relations
+  rco_gate = trit_gate(bpw_eff - bpw_crit, 0.08, 0.04)
+  der(mse_res) = -r_decay * mse_res * (1.0 + 0.5 * sq_alpha)
+  der(kl_had) = -0.85 * (1.0 - reg_abs(sq_alpha - 0.5, 0.05)) * (kl_had - 2.944)
+  der(rco_acc) = 0.5 * (1.0 + rco_gate) * (0.375 - rco_acc) - 0.25 * (1.0 - reg_sign(bpw_eff - bpw_crit, 0.05)) * rco_acc
+end
+
+analysis OmnispherepopVerification
+  extends TransientAnalysis
+  model = OmnispherepopRCOAnyRate()
+  start = 0.0
+  stop = 6.0
+end

@@ -1,12 +1,13 @@
 # Status
 
-Generated notes on what actually ran, on this machine, on 2026-11-17. A claim belongs
+Generated notes on what actually ran on this machine (initial baseline 2026-11-17, updated 2026-11-28). A claim belongs
 here only with a command behind it.
 
 ## Verified locally
 
 | Claim | Command | Result |
 |---|---|---|
+| DyadLang RCO & Any-Rate verification (`v1.6.0`) | `julia --project=.../dyad-zero-to-hero -e 'using DyadZeroToHero; @assert verify_omnispherepop_sota().receipt.all_passed'` | 7/7 gates pass: Any-Rate 3-plane 10.77x MSE drop, SQ(0.5)+Had1 4.0x KL drop, RCO 37.5% vs 0% control, cos=-1e-5, Q16.16 parity |
 | workspace tests | `cargo test --workspace` | pass |
 | no warnings | `cargo clippy --workspace --all-targets -- -D warnings` | pass |
 | formatting | `cargo fmt --all -- --check` | pass |

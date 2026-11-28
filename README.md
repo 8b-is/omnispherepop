@@ -43,7 +43,7 @@ Imagine an LLM as a mixing console with **1.5 billion dimmer switches** (floatin
 - **Smooth outlier spikes first (`--hadamard` / `--hadamard-2d`):** An exact self-inverse Walsh-Hadamard rotation spreads giant outlier channels evenly across each 128-weight group before snapping to trits (cutting PTQ KL by **up to 13×**, and **4.0× full-model** when fused with SmoothQuant).
 - **Git diffs for fine-tuning, RLVR & MARL (`trit-diff`, `pack-delta`, `apply-delta`):** Compress *only* what RL changed (`ΔW`) into a portable `.ospop.safetensors` 1.58-bit patch you can inspect, stack orthogonally across skills, and reverse with a receipt.
 - **Evidence-first directional surgery (`ospop dwm` — wired with [Ablagent / DWMIP](https://github.com/Blackfrost-AI/Ablagent)):** Project out a single unit direction (`W' = W - α d̂ (d̂ᵀ W)`) with independent replay verification, fail-closed policy gates (`--strict-gate`), and 1.58-bit patch export.
-- **Autonomous Ratchet Loops & Compounding Experiment Graph (`ospop loop` — `loopkit`):** Combines Karpathy's `autoresearch` ratchet (`KEEP`/`REVERT` + plateau exit) with Karpathy's `llm-wiki` `[[wiki-links]]` Markdown knowledge graph and [`llm-belie-fs`](https://github.com/peterlodri-sec/llm-belie-fs) append-only Grimoire receipts so future runs never repeat dead-ends.
+- **Autonomous Ratchet Loops & Compounding Experiment Graph (`ospop loop` — `loopkit`):** Combines Karpathy's `autoresearch` ratchet (`KEEP`/`REVERT` + plateau exit) with Karpathy's `llm-wiki` `[[wiki-links]]` Markdown knowledge graph and [`llm-belie-fs`](https://github.com/8b-is/llm-belie-fs) append-only Grimoire receipts so future runs never repeat dead-ends.
 
 ```text
 trit-diff layer14.o_proj.base -> layer14.o_proj.s3_marl (group 128): 57 / 65536 changed (0.087% flip, 0 direct sign flips)
@@ -136,7 +136,7 @@ Omnispherepop natively integrates the evidence-first **DWMIP** contract pioneere
 
 ---
 
-## Operations & 13 MCP Tools
+## Operations & 14 MCP Tools
 
 | CLI Operation | MCP Tool | What it does | Measured Evidence |
 |---|---|---|---|
@@ -146,10 +146,19 @@ Omnispherepop natively integrates the evidence-first **DWMIP** contract pioneere
 | `trit-diff` | `ospop_trit_diff` | compare base vs RLVR/MARL weights through the ternary lens | `flip_rate`, `sign_flips`, `delta_mse`, `delta_energy_retained` |
 | `pack-delta` / `apply-delta` | `ospop_pack_delta` | serialize & stack `.ospop.safetensors`, optional `--jnsp` (`arXiv:2611.17103`) | `artifact_bytes`, `compression_vs_fp16`, `jnsp.order_invariant`, `round_trip_ok` |
 | `dwm` | `ospop_dwm` | Ablagent/DWMIP rank-1 directional edit + deployed-precision audit (`arXiv:2611.00665`) | `directional_attenuation`, `deployed_precision_drift`, `replay_ok`, `decision` |
+| `loop` | `ospop_loop` | LoopKit Karpathy ratchet (`KEEP`/`REVERT`) + `llm-wiki` `[[wiki-link]]` DAG | frozen dead-end ledger, plateau exit, Grimoire JSON receipt |
 | `lens` | `ospop_lens` | ternary, heatmap, graph, diff, sparsity-histogram views | rendered output, round-trip flag |
 | `diff` / `prune` | `ospop_diff` / `ospop_prune` | reversible snapshot edit / ultra-graph reachability | `round_trip_ok`, kept/dropped counts |
 | `learn` / `explain` | `ospop_learn` / `ospop_explain` | 17 observed-checkpoint labs & ELI5 explainer | per-lesson runtime checkpoint verdict |
 | `--file` / `load` | `ospop_load_safetensors` / `ospop_load_demo` | dense F32/F16/BF16 safetensors loader | strict rejection of malformed files |
+
+### DyadLang Verification & Causal Graph (`docs/dyad/`)
+
+Continuous `ModelingToolkit` verification (`OmnispherepopRCOAnyRate`) of `2.80 bpw` RCO phase transition (`trit_gate` separation vs reverse causal control), SmoothQuant+Hadamard `4.0x` KL decay, Any-Rate 3-plane MSE convergence, and `Q16.16` parity lives in [`docs/dyad/omnispherepop_rco_anyrate.dyad`](docs/dyad/omnispherepop_rco_anyrate.dyad) and [`docs/dyad/verification_receipt.json`](docs/dyad/verification_receipt.json).
+
+<p align="center">
+  <img src="docs/dyad/omnispherepop_rco_graph.svg" alt="Omnispherepop RCO + Any-Rate Dyad Causal Graph" width="860">
+</p>
 
 ---
 

@@ -281,8 +281,8 @@ pub fn project_out_direction(
             weights.len()
         ));
     }
-    if !alpha.is_finite() || !(0.0..=2.0).contains(&alpha) {
-        return Err(format!("alpha {alpha} must be finite and in [0.0, 2.0]"));
+    if !alpha.is_finite() || !(0.0..=6.0).contains(&alpha) {
+        return Err(format!("alpha {alpha} must be finite and in [0.0, 6.0]"));
     }
     if weights.iter().any(|v| !v.is_finite()) {
         return Err("weights contain NaN or Inf".into());
@@ -689,9 +689,9 @@ pub fn execute_multilayer_dwm(
     if targets.is_empty() {
         return Err("execute_multilayer_dwm requires at least one layer target".to_string());
     }
-    if !base_alpha.is_finite() || !(0.0..=2.0).contains(&base_alpha) {
+    if !base_alpha.is_finite() || !(0.0..=6.0).contains(&base_alpha) {
         return Err(format!(
-            "base_alpha must be in [0.0, 2.0], got {base_alpha}"
+            "base_alpha must be in [0.0, 6.0], got {base_alpha}"
         ));
     }
 
@@ -704,7 +704,7 @@ pub fn execute_multilayer_dwm(
 
     for target in targets {
         let alpha_l =
-            (base_alpha * profile.weight(target.layer_index, min_layer, max_layer)).clamp(0.0, 2.0);
+            (base_alpha * profile.weight(target.layer_index, min_layer, max_layer)).clamp(0.0, 6.0);
         // Scale per-layer minimum attenuation gate proportionally to alpha_l so tapered edge layers
         // are evaluated honestly against their scheduled strength.
         let mut layer_policy = policy;
@@ -762,6 +762,84 @@ pub fn execute_multilayer_dwm(
     };
 
     Ok((modified_layers, receipt))
+}
+
+/// Select the longest contiguous mid-stack layer band `[start, end]` where every layer passes
+/// a split-half direction cosine stability gate (`split_half_cos >= min_cosine`, e.g. `0.90`,
+/// matching Blackfrost `Inkling-2-Small-Derisked` `DWM_RECIPE` band selection `L20–37`).
+pub fn select_stable_depth_band(
+    split_half_cosines: &[(usize, f64)],
+    min_cosine: f64,
+) -> Option<[usize; 2]> {
+    let mut sorted: Vec<(usize, f64)> = split_half_cosines
+        .iter()
+        .copied()
+        .filter(|(_, c)| c.is_finite())
+        .collect();
+    sorted.sort_by_key(|(l, _)| *l);
+
+    let mut best: Option<[usize; 2]> = None;
+    let mut cur_start: Option<usize> = None;
+    let mut cur_end: usize = 0;
+
+    for (layer, cos) in sorted {
+        if cos >= min_cosine {
+            match cur_start {
+                Some(s) if layer == cur_end + 1 => {
+                    cur_end = layer;
+                    let is_longer = match best {
+                        None => true,
+                        Some(b) => (cur_end - s) > (b[1] - b[0]),
+                    };
+                    if is_longer {
+                        best = Some([s, cur_end]);
+                    }
+                }
+                _ => {
+                    cur_start = Some(layer);
+                    cur_end = layer;
+                    if best.is_none() {
+                        best = Some([layer, layer]);
+                    }
+                }
+            }
+        } else {
+            cur_start = None;
+        }
+    }
+    best
+}
+
+/// Pre/post weight cosine similarity (`inkling2-small.attn-only-s3-bake-receipt.v1` metric).
+pub fn weight_cos_pre_post(before: &[f32], after: &[f32]) -> f64 {
+    if before.len() != after.len() || before.is_empty() {
+        return 0.0;
+    }
+    let mut dot = 0.0f64;
+    let mut nb = 0.0f64;
+    let mut na = 0.0f64;
+    for (&b, &a) in before.iter().zip(after) {
+        let bf = f64::from(b);
+        let af = f64::from(a);
+        dot += bf * af;
+        nb += bf * bf;
+        na += af * af;
+    }
+    let denom = (nb * na).sqrt();
+    if denom == 0.0 {
+        0.0
+    } else {
+        (dot / denom).clamp(-1.0, 1.0)
+    }
+}
+
+/// Maximum absolute element-wise weight delta (`delta_abs_max` bake-receipt metric).
+pub fn delta_abs_max(before: &[f32], after: &[f32]) -> f32 {
+    before
+        .iter()
+        .zip(after)
+        .map(|(&b, &a)| (a - b).abs())
+        .fold(0.0f32, f32::max)
 }
 
 #[cfg(test)]
@@ -863,7 +941,27 @@ mod tests {
         assert!(err.is_err());
         let dir =
             BoundDirection::bind("w", [4, 8], DirectionAxis::Output, &[1.0; 4], "test").unwrap();
-        assert!(project_out_direction(&[0.1; 32], &dir, 3.5).is_err());
+        assert!(project_out_direction(&[0.1; 32], &dir, 6.5).is_err());
+    }
+
+    #[test]
+    fn select_stable_depth_band_recovers_midstack_window_and_alpha38_receipt() {
+        // Synthetic 48-layer split-half stability profile mirroring Inkling-2-Small L20..=L37
+        let profile: Vec<(usize, f64)> = (0..48)
+            .map(|l| {
+                let cos = if (20..=37).contains(&l) { 0.945 } else { 0.82 };
+                (l, cos)
+            })
+            .collect();
+        assert_eq!(select_stable_depth_band(&profile, 0.90), Some([20, 37]));
+
+        let w: Vec<f32> = (0..128).map(|i| ((i as f32) * 0.19).sin() * 0.25).collect();
+        let dir =
+            BoundDirection::from_dominant_singular("wo_ud", &w, [8, 16], DirectionAxis::Output)
+                .unwrap();
+        let w_post = project_out_direction(&w, &dir, 3.8).unwrap();
+        assert!(weight_cos_pre_post(&w, &w_post).is_finite());
+        assert!(delta_abs_max(&w, &w_post) > 0.0);
     }
 
     #[test]

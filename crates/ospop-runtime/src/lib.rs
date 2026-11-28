@@ -197,6 +197,17 @@ impl Runtime {
         base_tensor: &str,
         patch_files: &[&[u8]],
     ) -> Result<Value, String> {
+        self.apply_delta_bytes_mode(base_tensor, patch_files, false)
+    }
+
+    /// Apply one or more `.ospop.safetensors` delta patches with optional order-independent
+    /// Joint Null-Space Projection (`jnsp == true`, `arXiv:2611.17103`).
+    pub fn apply_delta_bytes_mode(
+        &self,
+        base_tensor: &str,
+        patch_files: &[&[u8]],
+        jnsp: bool,
+    ) -> Result<Value, String> {
         let base_w = self.tensor(base_tensor)?;
         let mut patches = Vec::with_capacity(patch_files.len());
         let mut total_patch_bytes = 0usize;
@@ -204,22 +215,37 @@ impl Runtime {
             total_patch_bytes += raw.len();
             patches.push(delta::read_delta_safetensors(raw)?);
         }
-        let stacked = delta::stack_deltas(base_w, &patches)?;
+        let (stacked, jnsp_report) = if jnsp {
+            let (s, rep) = delta::stack_deltas_jnsp(base_w, &patches)?;
+            (s, Some(rep))
+        } else {
+            (delta::stack_deltas(base_w, &patches)?, None)
+        };
         let delta_l2_mean = stacked
             .iter()
             .zip(base_w)
             .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
             .sum::<f64>()
             / base_w.len() as f64;
-        Ok(json!({
+        let mut out = json!({
             "op": "apply_delta",
             "tensor": base_tensor,
+            "mode": if jnsp { "jnsp" } else { "additive" },
             "patches_stacked": patches.len(),
             "patch_bytes": total_patch_bytes,
             "values": stacked.len(),
             "applied_delta_mse": delta_l2_mean,
             "stacked_ok": true,
-        }))
+        });
+        if let Some(rep) = jnsp_report {
+            out["jnsp"] = json!({
+                "max_abs_pairwise_cos_before": rep.max_abs_pairwise_cos_before,
+                "max_abs_pairwise_cos_after": rep.max_abs_pairwise_cos_after,
+                "mean_energy_preserved": rep.mean_energy_preserved,
+                "order_invariant": rep.order_invariant,
+            });
+        }
+        Ok(out)
     }
 
     /// Encode a DWM rank-one directional intervention into portable `.ospop.safetensors` bytes.
@@ -568,13 +594,6 @@ impl Runtime {
                 let patch = delta::encode_delta(tensor, base_w, &modified, *group_size, false)?;
                 let bytes = delta::write_delta_safetensors(&patch)?;
                 let decoded = delta::read_delta_safetensors(&bytes)?;
-                let applied = delta::apply_delta(base_w, &decoded)?;
-                let post_158_norm = dwm::directional_projection_norm(&applied, &dir);
-                let post_158_attenuation = if receipt.directional_norm_before > 1e-12 {
-                    1.0 - (post_158_norm / receipt.directional_norm_before)
-                } else {
-                    0.0
-                };
                 Ok(json!({
                     "op": "dwm",
                     "schema_version": receipt.schema_version,
@@ -590,7 +609,8 @@ impl Runtime {
                     "directional_norm_before": receipt.directional_norm_before,
                     "directional_norm_after": receipt.directional_norm_after,
                     "directional_attenuation": receipt.directional_attenuation,
-                    "post_158b_attenuation": post_158_attenuation,
+                    "post_158b_attenuation": receipt.post_158b_attenuation,
+                    "deployed_precision_drift": receipt.deployed_precision_drift,
                     "rel_frobenius_delta": receipt.rel_frobenius_delta,
                     "replay_ok": receipt.replay_ok,
                     "replay_max_abs_err": receipt.replay_max_abs_err,

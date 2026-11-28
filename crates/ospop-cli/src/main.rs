@@ -94,6 +94,9 @@ enum Command {
         /// One or more `.ospop.safetensors` delta files to stack in order.
         #[arg(long = "patch", required = true, value_name = "PATH")]
         patches: Vec<PathBuf>,
+        /// Order-independent Joint Null-Space Projection (`arXiv:2611.17103`) to remove inter-patch subspace conflicts.
+        #[arg(long)]
+        jnsp: bool,
     },
     /// Evidence-first Domain Weight Modification (Ablagent / DWMIP rank-one projection)
     /// with replay verification, fail-closed policy gate, and optional 1.58b patch export.
@@ -346,15 +349,27 @@ fn print_human(value: &serde_json::Value, eli5: bool) -> Result<(), String> {
             }
         }
         "apply_delta" => {
+            let mode = value["mode"].as_str().unwrap_or("additive");
             let _ = writeln!(
                 out,
-                "apply-delta {}: stacked {} patch(es) ({} B total)  applied_delta_mse {:.3e}  ok={}",
+                "apply-delta {} ({}): stacked {} patch(es) ({} B total)  applied_delta_mse {:.3e}  ok={}",
                 value["tensor"].as_str().unwrap_or("?"),
+                mode,
                 value["patches_stacked"].as_u64().unwrap_or(0),
                 value["patch_bytes"].as_u64().unwrap_or(0),
                 value["applied_delta_mse"].as_f64().unwrap_or(0.0),
                 value["stacked_ok"]
             );
+            if let Some(j) = value.get("jnsp") {
+                let _ = writeln!(
+                    out,
+                    "jnsp: max_|cos| {:.5} -> {:.5}  mean_energy_preserved {:.2}%  order_invariant={}",
+                    j["max_abs_pairwise_cos_before"].as_f64().unwrap_or(0.0),
+                    j["max_abs_pairwise_cos_after"].as_f64().unwrap_or(0.0),
+                    j["mean_energy_preserved"].as_f64().unwrap_or(0.0) * 100.0,
+                    j["order_invariant"]
+                );
+            }
         }
         "trit_diff" => {
             let _ = writeln!(
@@ -563,13 +578,17 @@ fn run() -> Result<(), String> {
             }
             return Ok(());
         }
-        Command::ApplyDelta { tensor, patches } => {
+        Command::ApplyDelta {
+            tensor,
+            patches,
+            jnsp,
+        } => {
             let mut raw_bufs = Vec::with_capacity(patches.len());
             for p in &patches {
                 raw_bufs.push(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?);
             }
             let refs: Vec<&[u8]> = raw_bufs.iter().map(Vec::as_slice).collect();
-            let value = rt.apply_delta_bytes(&tensor, &refs)?;
+            let value = rt.apply_delta_bytes_mode(&tensor, &refs, jnsp)?;
             if cli.json {
                 println!(
                     "{}",

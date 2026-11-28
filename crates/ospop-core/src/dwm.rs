@@ -6,6 +6,7 @@
 //! - Strict unit-direction binding, independent replay verification, fail-closed policy gates,
 //!   and direct Omnispherepop 1.58-bit `.ospop.safetensors` directional patch serialization.
 
+use crate::delta;
 use crate::quantize::{self, TritFlipStats};
 use crate::ternary::Trit;
 
@@ -366,6 +367,8 @@ pub fn directional_projection_norm(weights: &[f32], dir: &BoundDirection) -> f64
 pub struct DwmGatePolicy {
     pub max_rel_frobenius: f64,
     pub min_attenuation: f64,
+    /// Maximum allowed drift `|attenuation_fp32 - attenuation_158b|` ("Audit at the Precision You Deploy", arXiv:2611.00665).
+    pub max_precision_drift: f64,
     pub require_replay_match: bool,
     /// When true, blocks unless an external behavioral/redline holdout attestation is supplied.
     /// Mirrors Ablagent's fail-closed release gate (exit status 2 when blocked).
@@ -377,6 +380,7 @@ impl Default for DwmGatePolicy {
         Self {
             max_rel_frobenius: 0.35,
             min_attenuation: 0.25,
+            max_precision_drift: 0.25,
             require_replay_match: true,
             require_external_eval: false,
         }
@@ -414,6 +418,8 @@ pub struct DwmEvidenceReceipt {
     pub directional_norm_before: f64,
     pub directional_norm_after: f64,
     pub directional_attenuation: f64,
+    pub post_158b_attenuation: f64,
+    pub deployed_precision_drift: f64,
     pub frobenius_before: f64,
     pub frobenius_delta: f64,
     pub rel_frobenius_delta: f64,
@@ -449,6 +455,17 @@ pub fn execute_dwm(
     } else {
         0.0
     };
+
+    // Audit at the deployed 1.58-bit precision ("Audit at the Precision You Deploy", arXiv:2611.00665)
+    let patch_158 = delta::encode_delta(&dir.tensor_name, weights, &modified, group_size, false)?;
+    let applied_158 = delta::apply_delta(weights, &patch_158)?;
+    let post_158_norm = directional_projection_norm(&applied_158, dir);
+    let post_158b_attenuation = if directional_norm_before > 1e-12 {
+        1.0 - (post_158_norm / directional_norm_before)
+    } else {
+        0.0
+    };
+    let deployed_precision_drift = (directional_attenuation - post_158b_attenuation).abs();
 
     let frobenius_before = weights
         .iter()
@@ -515,6 +532,20 @@ pub fn execute_dwm(
         ),
     });
 
+    let drift_pass = deployed_precision_drift <= policy.max_precision_drift;
+    all_pass &= drift_pass;
+    gates.push(DwmGateResult {
+        gate: "deployed_precision_audit".into(),
+        outcome: if drift_pass { "PASS" } else { "FAIL" }.into(),
+        detail: format!(
+            "drift={:.4} (fp32={:.4}, 1.58b={:.4}, max={:.4})",
+            deployed_precision_drift,
+            directional_attenuation,
+            post_158b_attenuation,
+            policy.max_precision_drift
+        ),
+    });
+
     if policy.require_external_eval {
         all_pass = false;
         gates.push(DwmGateResult {
@@ -546,6 +577,8 @@ pub fn execute_dwm(
         directional_norm_before,
         directional_norm_after,
         directional_attenuation,
+        post_158b_attenuation,
+        deployed_precision_drift,
         frobenius_before,
         frobenius_delta,
         rel_frobenius_delta,
@@ -591,6 +624,7 @@ mod tests {
             DwmGatePolicy {
                 max_rel_frobenius: 1.0,
                 min_attenuation: 0.99,
+                max_precision_drift: 0.45,
                 require_replay_match: true,
                 require_external_eval: false,
             },
@@ -635,6 +669,7 @@ mod tests {
             DwmGatePolicy {
                 max_rel_frobenius: 0.95,
                 min_attenuation: 0.45,
+                max_precision_drift: 0.45,
                 require_replay_match: true,
                 require_external_eval: true,
             },

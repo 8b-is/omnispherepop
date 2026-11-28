@@ -174,6 +174,7 @@ Full reproducible numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and
 1. [**From Floating-Point Blobs to Weight Programming**](docs/articles/01-llm-training-and-weight-programming.md) — ELI5 → SOTA guide to LLM training, RLVR, MARL, Walsh-Hadamard, SmoothQuant, and 1.58-bit diffs.
 2. [**Harness, Loop, Graph for Weight Engineering**](docs/articles/02-harness-loop-graph-for-weight-engineering.md) — Applying the 3-layer agent architecture (environment, verifiable evidence, dependency flow) to reliable weight systems.
 3. [**Evidence-First Directional Weight Modification (DWM / DWMIP)**](docs/articles/03-directional-weight-modification-dwmip.md) — How Ablagent's rank-one projection and fail-closed gates bridge to stackable 1.58-bit `.ospop.safetensors` patches.
+4. [**November 2026 Research Frontier → Applied Roadmap**](docs/articles/04-nov-2026-research-frontier.md) — Deep dive into JNSP (`arXiv:2611.17103`), Deployed-Precision Auditing (`arXiv:2611.00665`), Any-Rate coded bit-planes, NAPO, PACE, and TTT-Consolidate.
 
 ---
 

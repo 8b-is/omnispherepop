@@ -591,6 +591,179 @@ pub fn execute_dwm(
     Ok((modified, receipt))
 }
 
+pub const DWMIP_MULTILAYER_SCHEMA: &str = "ospop.dwm.multilayer.v1";
+
+/// Depth-weighting schedule for distributing rank-one DWM across attention residual streams
+/// (`arXiv:2611.21655`, e.g. layers `L12..=L19`) with layer-weighted `α_l`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DepthProfile {
+    /// Gaussian bell centered at `center` with standard deviation `sigma` (`w(l) = exp(-0.5 * ((l - c) / sigma)^2)`).
+    Gaussian { center: f32, sigma: f32 },
+    /// Linear tent peaking at `center` and tapering smoothly to `0.25` at window edges.
+    Triangular { center: f32 },
+    /// Smooth raised-cosine bell peaking at window midpoint.
+    CosineBell,
+    /// Constant `1.0` across all targeted layers.
+    Uniform,
+}
+
+impl DepthProfile {
+    /// Canonical default for Qwen/Llama mid-depth residual streams (`L12..=L19`).
+    pub const fn mid_depth_gaussian() -> Self {
+        Self::Gaussian {
+            center: 15.5,
+            sigma: 2.25,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gaussian { .. } => "gaussian",
+            Self::Triangular { .. } => "triangular",
+            Self::CosineBell => "cosine_bell",
+            Self::Uniform => "uniform",
+        }
+    }
+
+    /// Compute layer weight in `(0.0, 1.0]` for `layer_index` inside `[min_layer, max_layer]`.
+    pub fn weight(self, layer_index: usize, min_layer: usize, max_layer: usize) -> f32 {
+        let l = layer_index as f32;
+        match self {
+            Self::Gaussian { center, sigma } => {
+                let s = sigma.abs().max(1e-3);
+                let z = (l - center) / s;
+                (-0.5 * z * z).exp().clamp(0.05, 1.0)
+            }
+            Self::Triangular { center } => {
+                let half_span = ((max_layer.saturating_sub(min_layer)) as f32 * 0.5).max(1.0);
+                let dist = (l - center).abs() / half_span;
+                (1.0 - 0.75 * dist).clamp(0.25, 1.0)
+            }
+            Self::CosineBell => {
+                if max_layer <= min_layer {
+                    return 1.0;
+                }
+                let t = (l - min_layer as f32) / (max_layer - min_layer) as f32;
+                let angle = core::f32::consts::PI * t.clamp(0.0, 1.0);
+                (0.25 + 0.75 * angle.sin()).clamp(0.25, 1.0)
+            }
+            Self::Uniform => 1.0,
+        }
+    }
+}
+
+/// One layer tensor target for depth-aware multi-layer DWM (`arXiv:2611.21655`).
+#[derive(Debug, Clone)]
+pub struct DepthLayerTarget<'a> {
+    pub layer_index: usize,
+    pub weights: &'a [f32],
+    pub direction: BoundDirection,
+}
+
+/// Aggregate evidence receipt for depth-aware multi-layer DWM across a residual-stream window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiLayerDwmReceipt {
+    pub schema_version: String,
+    pub depth_window: [usize; 2],
+    pub base_alpha: f32,
+    pub profile: String,
+    pub layer_alphas: Vec<(usize, f32)>,
+    pub layer_receipts: Vec<DwmEvidenceReceipt>,
+    pub mean_attenuation: f64,
+    pub mean_post_158b_attenuation: f64,
+    pub max_rel_frobenius: f64,
+    pub max_precision_drift: f64,
+    pub all_replays_ok: bool,
+    pub all_eligible: bool,
+}
+
+/// Execute depth-aware multi-layer DWM (`arXiv:2611.21655`), distributing `base_alpha` across
+/// attention residual streams with layer-weighted `α_l = base_alpha * profile.weight(l)`.
+pub fn execute_multilayer_dwm(
+    targets: &[DepthLayerTarget<'_>],
+    base_alpha: f32,
+    profile: DepthProfile,
+    group_size: usize,
+    policy: DwmGatePolicy,
+) -> Result<(Vec<Vec<f32>>, MultiLayerDwmReceipt), String> {
+    if targets.is_empty() {
+        return Err("execute_multilayer_dwm requires at least one layer target".to_string());
+    }
+    if !base_alpha.is_finite() || !(0.0..=2.0).contains(&base_alpha) {
+        return Err(format!(
+            "base_alpha must be in [0.0, 2.0], got {base_alpha}"
+        ));
+    }
+
+    let min_layer = targets.iter().map(|t| t.layer_index).min().unwrap_or(0);
+    let max_layer = targets.iter().map(|t| t.layer_index).max().unwrap_or(0);
+
+    let mut modified_layers = Vec::with_capacity(targets.len());
+    let mut layer_alphas = Vec::with_capacity(targets.len());
+    let mut layer_receipts = Vec::with_capacity(targets.len());
+
+    for target in targets {
+        let alpha_l =
+            (base_alpha * profile.weight(target.layer_index, min_layer, max_layer)).clamp(0.0, 2.0);
+        // Scale per-layer minimum attenuation gate proportionally to alpha_l so tapered edge layers
+        // are evaluated honestly against their scheduled strength.
+        let mut layer_policy = policy;
+        layer_policy.min_attenuation =
+            policy.min_attenuation * (alpha_l as f64 / (base_alpha as f64).max(1e-6));
+        let (mod_w, rec) = execute_dwm(
+            target.weights,
+            &target.direction,
+            alpha_l,
+            group_size,
+            layer_policy,
+        )?;
+        modified_layers.push(mod_w);
+        layer_alphas.push((target.layer_index, alpha_l));
+        layer_receipts.push(rec);
+    }
+
+    let n = layer_receipts.len() as f64;
+    let mean_attenuation = layer_receipts
+        .iter()
+        .map(|r| r.directional_attenuation)
+        .sum::<f64>()
+        / n;
+    let mean_post_158b_attenuation = layer_receipts
+        .iter()
+        .map(|r| r.post_158b_attenuation)
+        .sum::<f64>()
+        / n;
+    let max_rel_frobenius = layer_receipts
+        .iter()
+        .map(|r| r.rel_frobenius_delta)
+        .fold(0.0f64, f64::max);
+    let max_precision_drift = layer_receipts
+        .iter()
+        .map(|r| r.deployed_precision_drift)
+        .fold(0.0f64, f64::max);
+    let all_replays_ok = layer_receipts.iter().all(|r| r.replay_ok);
+    let all_eligible = layer_receipts
+        .iter()
+        .all(|r| r.decision.status == "eligible");
+
+    let receipt = MultiLayerDwmReceipt {
+        schema_version: DWMIP_MULTILAYER_SCHEMA.to_string(),
+        depth_window: [min_layer, max_layer],
+        base_alpha,
+        profile: profile.as_str().to_string(),
+        layer_alphas,
+        layer_receipts,
+        mean_attenuation,
+        mean_post_158b_attenuation,
+        max_rel_frobenius,
+        max_precision_drift,
+        all_replays_ok,
+        all_eligible,
+    };
+
+    Ok((modified_layers, receipt))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -691,5 +864,64 @@ mod tests {
         let dir =
             BoundDirection::bind("w", [4, 8], DirectionAxis::Output, &[1.0; 4], "test").unwrap();
         assert!(project_out_direction(&[0.1; 32], &dir, 3.5).is_err());
+    }
+
+    #[test]
+    fn depth_aware_multilayer_dwm_tapers_l12_to_l19_and_replays_cleanly() {
+        let rows = 8;
+        let cols = 16;
+        let layer_weights: Vec<Vec<f32>> = (12..=19)
+            .map(|l| {
+                (0..(rows * cols))
+                    .map(|i| ((i as f32 * 0.29 + l as f32 * 0.7).sin() * 0.45) + 0.03)
+                    .collect()
+            })
+            .collect();
+        let targets: Vec<DepthLayerTarget<'_>> = (12..=19)
+            .enumerate()
+            .map(|(idx, l)| {
+                let name = format!("model.layers.{l}.self_attn.o_proj.weight");
+                let dir = BoundDirection::from_dominant_singular(
+                    name,
+                    &layer_weights[idx],
+                    [rows, cols],
+                    DirectionAxis::Output,
+                )
+                .unwrap();
+                DepthLayerTarget {
+                    layer_index: l,
+                    weights: &layer_weights[idx],
+                    direction: dir,
+                }
+            })
+            .collect();
+
+        let (mods, receipt) = execute_multilayer_dwm(
+            &targets,
+            0.55,
+            DepthProfile::mid_depth_gaussian(),
+            64,
+            DwmGatePolicy {
+                max_rel_frobenius: 0.95,
+                max_precision_drift: 0.35,
+                min_attenuation: 0.15,
+                require_replay_match: true,
+                require_external_eval: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(mods.len(), 8);
+        assert_eq!(receipt.depth_window, [12, 19]);
+        assert!(receipt.all_replays_ok);
+        assert!(receipt.all_eligible);
+        // Peak at mid-depth L15/L16 must strictly exceed tapered edge layers L12 & L19
+        let a12 = receipt.layer_alphas[0].1;
+        let a15 = receipt.layer_alphas[3].1;
+        let a16 = receipt.layer_alphas[4].1;
+        let a19 = receipt.layer_alphas[7].1;
+        assert!(a15 > a12 && a16 > a19);
+        assert!((a15 - a16).abs() < 1e-5);
+        assert!(receipt.mean_attenuation > 0.25);
     }
 }

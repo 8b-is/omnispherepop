@@ -118,6 +118,54 @@ pub fn unpack5_trits(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
     Ok(out)
 }
 
+/// Pack two progressive balanced-ternary planes (`plane0` + `plane1`, `arXiv:2611.34402`)
+/// into a single nested Base-243 buffer `[pack5(plane0) || pack5(plane1)]`, bit-identical
+/// to `zerocpu::ternary::pack5_residual`.
+pub fn pack5_residual_trits(plane0: &[Trit], plane1: &[Trit]) -> Result<Vec<u8>, String> {
+    if plane0.len() != plane1.len() {
+        return Err(format!(
+            "pack5_residual_trits plane length mismatch: {} vs {}",
+            plane0.len(),
+            plane1.len()
+        ));
+    }
+    let mut out = pack5_trits(plane0);
+    out.extend_from_slice(&pack5_trits(plane1));
+    Ok(out)
+}
+
+/// Progressive Base-243 residual decoder matching `zerocpu::ternary::unpack5_residual`.
+///
+/// - `active_planes == 1`: decodes ONLY the leading `ceil(len / 5)` bytes (`1.6 bpw` edge mode).
+/// - `active_planes == 2`: decodes both planes (`3.2 bpw` desktop/server mode).
+pub fn unpack5_residual_trits(
+    bytes: &[u8],
+    len: usize,
+    active_planes: usize,
+) -> Result<(Vec<Trit>, Option<Vec<Trit>>), String> {
+    if active_planes != 1 && active_planes != 2 {
+        return Err(format!(
+            "unpack5_residual_trits active_planes must be 1 or 2, got {active_planes}"
+        ));
+    }
+    let stride = len.div_ceil(TRITS_PER_BYTE);
+    let required = stride * active_planes;
+    if bytes.len() < required {
+        return Err(format!(
+            "packed5 residual buffer too short: got {} bytes, need at least {}",
+            bytes.len(),
+            required
+        ));
+    }
+    let p0 = unpack5_trits(&bytes[..stride], len)?;
+    let p1 = if active_planes == 2 {
+        Some(unpack5_trits(&bytes[stride..stride * 2], len)?)
+    } else {
+        None
+    };
+    Ok((p0, p1))
+}
+
 /// Fixed-point Q16.16 threshold for an A6P detail level, as an `f32`.
 pub fn qdelta_threshold(level: usize) -> Result<f32, String> {
     if level >= QDELTA_LEVELS {
@@ -239,5 +287,37 @@ mod tests {
             zerocpu::ternary::dot_ternary(&codes, &x)
         );
         assert!(dot_ternary_i8(&w, &x[..2]).is_err());
+    }
+
+    #[test]
+    fn pack5_residual_round_trips_progressively_and_matches_zerocpu() {
+        let p0: Vec<Trit> = (0..37)
+            .map(|i| match i % 3 {
+                0 => Trit::Neg,
+                1 => Trit::Zero,
+                _ => Trit::Pos,
+            })
+            .collect();
+        let p1: Vec<Trit> = (0..37)
+            .map(|i| match (i * 2 + 1) % 3 {
+                0 => Trit::Pos,
+                1 => Trit::Neg,
+                _ => Trit::Zero,
+            })
+            .collect();
+        let packed = pack5_residual_trits(&p0, &p1).unwrap();
+        let p0_i8: Vec<i8> = p0.iter().map(|t| t.as_i8()).collect();
+        let p1_i8: Vec<i8> = p1.iter().map(|t| t.as_i8()).collect();
+        let mut expected_zerocpu = zerocpu::pack5(&p0_i8);
+        expected_zerocpu.extend_from_slice(&zerocpu::pack5(&p1_i8));
+        assert_eq!(packed, expected_zerocpu);
+
+        let (dec0_edge, dec1_edge) = unpack5_residual_trits(&packed, p0.len(), 1).unwrap();
+        assert_eq!(dec0_edge, p0);
+        assert!(dec1_edge.is_none());
+
+        let (dec0, dec1) = unpack5_residual_trits(&packed, p0.len(), 2).unwrap();
+        assert_eq!(dec0, p0);
+        assert_eq!(dec1.unwrap(), p1);
     }
 }

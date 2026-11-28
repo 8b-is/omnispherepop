@@ -190,14 +190,14 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ospop-academy"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ospop-core",
 ]
 
 [[package]]
 name = "ospop-cli"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "clap",
  "ospop-academy",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-core"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "serde_json",
  "sha2",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-mcp"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ospop-academy",
  "ospop-core",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-runtime"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ospop-academy",
  "ospop-core",

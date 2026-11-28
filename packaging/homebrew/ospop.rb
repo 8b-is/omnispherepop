@@ -1,7 +1,7 @@
 class Ospop < Formula
   desc "Weight programming for humans and agents: 1.58-bit ternary PTQ, Hadamard, Any-Rate, DWM/DWMIP, LoopKit ratchet/wiki graph, MCP"
   homepage "https://8b-is.github.io/omnispherepop/"
-  url "https://github.com/8b-is/omnispherepop/archive/refs/tags/v1.6.0.tar.gz"
+  url "https://github.com/8b-is/omnispherepop/archive/refs/tags/v1.7.0.tar.gz"
   license any_of: ["MIT", "Apache-2.0"]
   head "https://github.com/8b-is/omnispherepop.git", branch: "main"
 

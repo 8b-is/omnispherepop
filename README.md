@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Weight programming for humans and agents.</strong><br />
-  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet &amp; <code>llm-wiki</code> graph · 14-tool MCP server
+  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet &amp; <code>llm-wiki</code> graph · 14-tool MCP server
 </p>
 
 <p align="center">
@@ -20,9 +20,9 @@
 
 <p align="center">
   <a href="https://8b-is.github.io/omnispherepop/">Live Sandbox &amp; Landing Page</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture Manual</a> ·
   <a href="#install">One-Line Install</a> ·
   <a href="#notebooks--educational-articles">Colab Notebooks &amp; Articles</a> ·
-  <a href="#directional-weight-modification-ablagent--dwmip">Ablagent / DWMIP</a> ·
   <a href="docs/BENCHMARKS.md">Benchmarks</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
@@ -188,19 +188,22 @@ Full reproducible numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and
 2. [**Harness, Loop, Graph for Weight Engineering**](docs/articles/02-harness-loop-graph-for-weight-engineering.md) — Applying the 3-layer agent architecture (environment, verifiable evidence, dependency flow) to reliable weight systems.
 3. [**Evidence-First Directional Weight Modification (DWM / DWMIP)**](docs/articles/03-directional-weight-modification-dwmip.md) — How Ablagent's rank-one projection and fail-closed gates bridge to stackable 1.58-bit `.ospop.safetensors` patches.
 4. [**November 2026 Research Frontier → Applied Roadmap**](docs/articles/04-nov-2026-research-frontier.md) — Deep dive into JNSP (`arXiv:2611.17103`), Deployed-Precision Auditing (`arXiv:2611.00665`), Any-Rate coded bit-planes, NAPO, PACE, and TTT-Consolidate.
+5. [**Sub-3-Bit RCO Pareto & RLVR-vs-TTT Compressibility**](docs/articles/05-sub3bit-rco-and-rlvr-vs-ttt-compressibility.md) — Breaking the `2.80–2.97 bpw` zero-shot PTQ cliff on `Qwen3-1.7B` and why RLVR peaks at `1.6 bpw` while TTT-Consolidate climbs monotonically across bitplanes.
 
 ---
 
 ## Repository Layout
 
 ```text
-crates/ospop-core       zero-unsafe core: trits, PTQ, 1D/2D Hadamard, .ospop.safetensors, DWM/DWMIP, ultragraphs, snapshots
+crates/ospop-core       zero-unsafe core: trits, PTQ, 1D/2D Hadamard, Any-Rate, zero-float p/q*2^m (pqm), .ospop.safetensors, DWM/DWMIP, LoopKit, ultragraphs, snapshots
 crates/ospop-runtime    Program enum and Runtime::execute (single truth for CLI, MCP, browser)
 crates/ospop-academy    17 lessons across 5 tracks with observed checkpoints
 crates/ospop-cli        binary `ospop`
 crates/ospop-mcp        binary `ospop-mcp`, 14-tool MCP over stdio
+kernels/triton/         zero-float-PTX p/q*2^m 1-plane & fused 2-plane Any-Rate Triton GPU kernels + 28-layer Qwen3 bench
 notebooks/              3 runnable Colab / Jupyter notebooks
-docs/articles/          educational deep-dives on LLM training, weight-programming, Harness/Loop/Graph, DWMIP
+docs/ARCHITECTURE.md    full systems architecture reference manual (diagrams, design decisions, wire formats)
+docs/articles/          educational deep-dives on LLM training, weight-programming, Harness/Loop/Graph, DWMIP, Sub-3-Bit RCO
 skills/omnispherepop/   `npx skills add 8b-is/omnispherepop` agent skill
 packaging/homebrew/     Homebrew formula (`ospop.rb`)
 scripts/                one-liner `install.sh`, site build, owner drift check, Rust<->JS parity check

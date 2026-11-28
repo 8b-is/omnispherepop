@@ -20,6 +20,8 @@ here only with a command behind it.
 | MCP server | `ospop-mcp` stdio handshake | 14 tools (incl. `ospop_dwm`, `ospop_any_rate`, `ospop_loop`), `tools/call` succeeded |
 | LoopKit Ratchet & `llm-wiki` Graph (`v1.5.0`) | `ospop loop --goal quantize|dwm --wiki` | Karpathy `autoresearch` ratchet + `llm-wiki` `[[wiki-link]]` DAG + `llm-belie-fs` Grimoire receipts + plateau exit |
 | Wild-Opt Zero-Unsafe Kernels (`v1.6.0`) | `ospop-core` release `black_box` bench (65,536 weights) | `unpack5` 6.48× (`15.9 µs`), `unpack4` 5.79× (`26.6 µs`), `pack4` 5.44× (`6.4 µs`), `pack5` 2.75× (`12.8 µs`), `fwht` 2.13× (`154.8 µs`), `dot_i8` 1.95× (`2.65 µs`), `fwht_2d` 1.88× |
+| Zero-Float `p/q * 2^m` Any-Rate (`v1.7.0`) | `cargo test -p ospop-core pqm` + `python3 kernels/triton/pqm_anyrate2_triton.py` | `max_abs_diff = 0` across 20,020 `Fraction` + 10,000 `i128` vectors (incl. SwiGLU `|x|=4096`); `g8t.is` crown `ospop_pqm_scale_rne_i64` (`507 B`, `1/1` cyc/op) |
+| Codeberg canonical sync | `git push codeberg main --tags` | synced cleanly via `git@codeberg.org:8b-is/omnispherepop.git` |
 | Any-Rate 2/3-Plane Progressive (`2611.34402`) | `ospop any-rate --planes 3 --hadamard` | `10.77×` MSE drop across 3 nested planes in ONE `.ospop.safetensors` file (`round_trip_ok: true`) |
 | JNSP Order-Independent Stacking (`2611.17103`) | `ospop apply-delta --jnsp` | removes inter-patch subspace overlap symmetrically (`order_invariant: true`) |
 | Evidence-first DWM (Ablagent / DWMIP + `2611.00665`) | `ospop dwm --json` & `--strict-gate` | `W' = W - α d (dᵀ W)` replay + `deployed_precision_audit` gate verified, fail-closed exit `2` on missing redlines |
@@ -49,9 +51,8 @@ download script needing positional `[VERSION] [DEST]` arguments.
 
 ## Not verified here
 
-- **Codeberg push**: the repository exists at `codeberg.org/8b-is/omnispherepop` but this
-  machine has no Codeberg credentials, so no commit has reached it. The canonical
-  remote is configured; `git push origin main --tags` is the remaining step.
+- **GPU Triton PTX audit (`kernels/triton/bench_qwen3_28layer_gpu.py`)**: local scalar `Fraction` oracle verified (`20,020/20,020`, `max_abs_diff = 0`), while live CUDA/Triton PTX execution awaits GPU availability (Colab free T4 returned `503` on 2026-11-28).
+- **`g8t.is` git mirror push**: `git@g8t.is:8b-is/omnispherepop.git` remote is configured, awaiting server-side SSH pubkey authorization (capsules already synced via `smart-tree` `g8t`).
 - **Release binaries**: `release.yml` cross-builds five targets. Only the host build was
   exercised locally; cross-compile success is unverified, and artifacts are unsigned.
 - **Native installers**: no `.msi`, `.dmg`, `.AppImage`, `.deb`, `.rpm` exists.

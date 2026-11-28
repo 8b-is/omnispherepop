@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/8b-is/omnispherepop/stargazers"><img src="https://img.shields.io/github/stars/8b-is/omnispherepop?style=for-the-badge&logo=github&color=56e0a0" alt="GitHub Stars" /></a>
+  <a href="https://crates.io/crates/ospop-cli"><img src="https://img.shields.io/crates/v/ospop-cli?style=for-the-badge&logo=rust&color=ff7a90" alt="crates.io" /></a>
   <a href="https://github.com/8b-is/omnispherepop/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/8b-is/omnispherepop/ci.yml?style=for-the-badge&label=CI" alt="CI" /></a>
   <a href="https://github.com/8b-is/omnispherepop/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/8b-is/omnispherepop/pages.yml?style=for-the-badge&label=Pages" alt="Pages" /></a>
   <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-7cc4ff?style=for-the-badge" alt="License" /></a>
@@ -63,9 +64,9 @@ No account, no telemetry, no model download required to start. The demo snapshot
 curl -fsSL https://raw.githubusercontent.com/8b-is/omnispherepop/main/scripts/install.sh | sh
 ```
 
-### Cargo (Rust 1.78+)
+### Cargo (crates.io — Rust 1.78+)
 ```bash
-cargo install --git https://github.com/8b-is/omnispherepop --bin ospop --bin ospop-mcp
+cargo install ospop-cli ospop-mcp
 ```
 
 ### Homebrew (macOS & Linux)

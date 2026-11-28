@@ -55,8 +55,8 @@ fi
 
 if [ "$installed_prebuilt" -eq 0 ]; then
   command -v cargo >/dev/null 2>&1 || die "No prebuilt archive found for ${OS}/${ARCH} and 'cargo' is not installed. Install Rust (https://rustup.rs) and re-run."
-  log "Building ospop + ospop-mcp from source via cargo (Rust 1.78+ required)..."
-  cargo install --git "https://github.com/${REPO}" --bin ospop --bin ospop-mcp --root "${INSTALL_DIR%/bin}" --force
+  log "Building ospop + ospop-mcp from crates.io via cargo (Rust 1.78+ required)..."
+  cargo install ospop-cli ospop-mcp --root "${INSTALL_DIR%/bin}" --force
 fi
 
 log "Installed to ${INSTALL_DIR}:"

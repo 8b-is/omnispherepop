@@ -29,6 +29,7 @@
 <section class="hero">
   <div class="badge-row">
     <img src="https://img.shields.io/github/stars/8b-is/omnispherepop?style=flat-square&amp;logo=github&amp;color=56e0a0" alt="GitHub stars" />
+    <img src="https://img.shields.io/crates/v/ospop-cli?style=flat-square&amp;logo=rust&amp;color=ff7a90" alt="crates.io" />
     <img src="https://img.shields.io/badge/rust-zero--unsafe%20core-7cc4ff?style=flat-square" alt="Zero-unsafe Rust" />
     <img src="https://img.shields.io/badge/precision-1.58--bit%20(5--trit)-56e0a0?style=flat-square" alt="1.58-bit ternary" />
     <img src="https://img.shields.io/badge/DWM-Ablagent%20DWMIP-ff7a90?style=flat-square" alt="Ablagent DWMIP" />
@@ -149,8 +150,8 @@
   <pre class="install"># One-liner (macOS &amp; Linux — prebuilt release or cargo fallback)
 curl -fsSL https://raw.githubusercontent.com/8b-is/omnispherepop/main/scripts/install.sh | sh
 
-# Cargo (Rust 1.78+)
-cargo install --git https://github.com/8b-is/omnispherepop --bin ospop --bin ospop-mcp
+# Cargo (crates.io — Rust 1.78+)
+cargo install ospop-cli ospop-mcp
 
 # Homebrew (formula included in packaging/homebrew/ospop.rb)
 brew install --formula https://raw.githubusercontent.com/8b-is/omnispherepop/main/packaging/homebrew/ospop.rb

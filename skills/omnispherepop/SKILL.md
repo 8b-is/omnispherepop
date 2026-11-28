@@ -14,8 +14,8 @@ Omnispherepop treats neural network weights as inspectable, diffable, reversible
 # One-liner (macOS / Linux)
 curl -fsSL https://raw.githubusercontent.com/8b-is/omnispherepop/main/scripts/install.sh | sh
 
-# Cargo
-cargo install --git https://github.com/8b-is/omnispherepop --bin ospop --bin ospop-mcp
+# Cargo (crates.io)
+cargo install ospop-cli ospop-mcp
 
 # Agent Skill (npx skills)
 npx skills add 8b-is/omnispherepop

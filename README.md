@@ -5,8 +5,8 @@
 <h1 align="center">Omnispherepop (<code>ospop</code>)</h1>
 
 <p align="center">
-  <strong>Weight programming for humans and agents (`v1.15.0`).</strong><br />
-  1.58-bit ternary PTQ · Any-Rate progressive (<code>1.6 → 4.8 bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet · Bare-metal <code>CORDIS ⊕ PHX ⊕ WST ⊕ USP</code> fusion · Zero-float AllenAI &amp; NVIDIA ports · Sovereign <code>ospop-sphere</code> 108-bead Q16 STE QAT, Ultra-<code>p/q</code>-MaxText/MoE + <code>CavemanKvCache</code> &amp; Pure FASM→WASM <code>1,655 B</code> Autoregressive Transformer · 14-tool MCP server
+  <strong>Weight programming for humans and agents (<code>v1.16.0</code>).</strong><br />
+  1.58-bit ternary PTQ · Any-Rate progressive (<code>1.6 → 4.8 bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet · Bare-metal <code>CORDIS ⊕ PHX ⊕ WST ⊕ USP</code> fusion · Zero-float AllenAI &amp; NVIDIA ports · Sovereign <code>ospop-sphere</code> 108-bead Q16 STE QAT, Ultra-<code>p/q</code>-MaxText/MoE + <code>CavemanKvCache</code> &amp; Pure FASM→WASM <code>1,655 B</code> Autoregressive Transformer · 14-tool MCP server · Triangle of Elders &amp; CaveCrew Swarm skills
 </p>
 
 <p align="center">
@@ -20,11 +20,12 @@
 
 <p align="center">
   <a href="https://8b-is.github.io/omnispherepop/">Live Sandbox &amp; Landing Page</a> ·
+  <a href="https://github.com/8b-is/kin.8b.is">kin.8b.is Lab Companion</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture Manual</a> ·
+  <a href="skills/triangle-of-elders/SKILL.md">Triangle of Elders Skill</a> ·
+  <a href="skills/sota-evolve-caveman-swarm/SKILL.md">CaveCrew Swarm Skill</a> ·
   <a href="#install">One-Line Install</a> ·
-  <a href="#notebooks--educational-articles">Colab Notebooks &amp; Articles</a> ·
-  <a href="docs/BENCHMARKS.md">Benchmarks</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="docs/BENCHMARKS.md">Benchmarks</a>
 </p>
 
 <p align="center">

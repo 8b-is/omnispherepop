@@ -24,9 +24,14 @@ impl Trit {
     }
 }
 
-/// Compile-time 256-entry LUT decoding 1 packed byte into 4 trits (`None` if any lane uses reserved code `3`).
-const PACK4_DECODE_LUT: [Option<[Trit; 4]>; 256] = {
-    let mut lut = [None; 256];
+/// Compile-time 256-entry LUT (1 KiB) decoding 1 packed byte into 4 trits.
+///
+/// Entries whose byte contains a reserved lane (`code == 3`) hold `[Zero; 4]`
+/// placeholders and are never read because [`has_reserved_code`] rejects such
+/// bytes before the LUT lookup.
+const PACK4_DECODE_LUT: [[Trit; 4]; 256] = {
+    const MAP: [Trit; 3] = [Trit::Zero, Trit::Pos, Trit::Neg];
+    let mut lut = [[Trit::Zero; 4]; 256];
     let mut b = 0usize;
     while b < 256 {
         let c0 = b & 3;
@@ -34,35 +39,45 @@ const PACK4_DECODE_LUT: [Option<[Trit; 4]>; 256] = {
         let c2 = (b >> 4) & 3;
         let c3 = (b >> 6) & 3;
         if c0 != 3 && c1 != 3 && c2 != 3 && c3 != 3 {
-            const MAP: [Trit; 3] = [Trit::Zero, Trit::Pos, Trit::Neg];
-            lut[b] = Some([MAP[c0], MAP[c1], MAP[c2], MAP[c3]]);
+            lut[b] = [MAP[c0], MAP[c1], MAP[c2], MAP[c3]];
         }
         b += 1;
     }
     lut
 };
 
+/// Single-ALU SWAR reserved-code detector: a 2-bit lane is `3` iff both bits are `1`.
+#[inline(always)]
+const fn has_reserved_code(b: u8) -> bool {
+    (b & (b >> 1)) & 0x55 != 0
+}
+
 /// Pack four trits per byte, low bits first; tail bits are zero.
+#[inline]
 pub fn pack(values: &[Trit]) -> Vec<u8> {
-    let total_bytes = values.len().div_ceil(4);
-    let mut out = vec![0u8; total_bytes];
+    let mut out = vec![0u8; values.len().div_ceil(4)];
     let full = values.len() >> 2;
-    let chunks = values.chunks_exact(4);
-    let rem = chunks.remainder();
-    for (dst, c) in out[..full].iter_mut().zip(chunks) {
+
+    let (body, tail) = out.split_at_mut(full);
+    for (dst, c) in body.iter_mut().zip(values.chunks_exact(4)) {
         *dst = c[0].code2() | (c[1].code2() << 2) | (c[2].code2() << 4) | (c[3].code2() << 6);
     }
-    if !rem.is_empty() {
-        let mut byte = 0u8;
-        for (i, &t) in rem.iter().enumerate() {
-            byte |= t.code2() << (2 * i);
-        }
-        out[full] = byte;
+
+    let byte = match values[full << 2..] {
+        [] => 0,
+        [a] => a.code2(),
+        [a, b] => a.code2() | (b.code2() << 2),
+        [a, b, c] => a.code2() | (b.code2() << 2) | (c.code2() << 4),
+        _ => unreachable!(),
+    };
+    if let Some(slot) = tail.first_mut() {
+        *slot = byte;
     }
     out
 }
 
 /// Validate length, reserved codes, and canonical padding before decoding via L1-cached LUT.
+#[inline]
 pub fn unpack(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
     let expected = len.div_ceil(4);
     if bytes.len() != expected {
@@ -72,16 +87,23 @@ pub fn unpack(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
     if rem != 0 && bytes.last().is_some_and(|b| b >> (2 * rem) != 0) {
         return Err("nonzero tail padding".into());
     }
-    let mut out = Vec::with_capacity(len);
+
     let full_bytes = len >> 2;
-    for &b in &bytes[..full_bytes] {
-        let quad = PACK4_DECODE_LUT[b as usize].ok_or_else(|| "reserved trit code".to_string())?;
-        out.extend_from_slice(&quad);
+    let mut out = Vec::with_capacity(len);
+
+    let (body, tail) = bytes.split_at(full_bytes);
+    for &b in body {
+        if has_reserved_code(b) {
+            return Err("reserved trit code".to_string());
+        }
+        out.extend_from_slice(&PACK4_DECODE_LUT[b as usize]);
     }
     if rem != 0 {
-        let quad = PACK4_DECODE_LUT[bytes[full_bytes] as usize]
-            .ok_or_else(|| "reserved trit code".to_string())?;
-        out.extend_from_slice(&quad[..rem]);
+        let b = tail[0];
+        if has_reserved_code(b) {
+            return Err("reserved trit code".to_string());
+        }
+        out.extend_from_slice(&PACK4_DECODE_LUT[b as usize][..rem]);
     }
     Ok(out)
 }

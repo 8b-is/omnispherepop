@@ -9,7 +9,7 @@
 //!   is a genuinely different calibration from Δ = 0.7·mean|w|.
 //!
 //! Hot paths (`pack5_trits`, `unpack5_trits`, `dot_ternary_i8`) use zero-allocation
-//! L1-cached compile-time LUTs and 8-way unrolled branchless loops while remaining
+//! L1-cached compile-time LUTs and unrolled branchless loops while remaining
 //! bit-for-bit identical to `zerocpu`.
 
 use crate::ternary::Trit;
@@ -21,8 +21,14 @@ pub const TRITS_PER_BYTE: usize = zerocpu::ternary::TRITS_PER_BYTE;
 /// Number of A6P detail levels.
 pub const QDELTA_LEVELS: usize = zerocpu::trit::A6P_LEVELS;
 
-/// Q16.16 fixed-point scale.
+/// Q16.16 fixed-point scale (f64 — required for bit-exact quantize on large `|w|`).
 const Q: f64 = 65_536.0;
+
+/// Exact Q16.16 scale as `f32` (`2^16`).
+const Q_F32: f32 = 65_536.0;
+
+/// Base-3 place values for the <=4-trit tail of a 5-trit byte.
+const PACK5_PLACE: [u8; 5] = [1, 3, 9, 27, 81];
 
 /// Compile-time 243-entry LUT decoding one 5-trit byte (`3^5 = 243`) directly to `[Trit; 5]`,
 /// eliminating all runtime integer divisions/modulos and intermediate allocations.
@@ -53,7 +59,7 @@ const fn to_digit(t: Trit) -> u8 {
     (t as i8 + 1) as u8
 }
 
-#[inline(always)]
+#[inline]
 fn to_trit(v: i8) -> Result<Trit, String> {
     match v {
         -1 => Ok(Trit::Neg),
@@ -63,34 +69,52 @@ fn to_trit(v: i8) -> Result<Trit, String> {
     }
 }
 
-/// Pack trits 5-per-byte (`3^5 = 243`, bit-identical to `zerocpu::ternary::pack5`)
-/// with zero intermediate heap allocations and bounds-check-elided writes.
-pub fn pack5_trits(trits: &[Trit]) -> Vec<u8> {
-    let total_bytes = trits.len().div_ceil(TRITS_PER_BYTE);
-    let mut out = vec![0u8; total_bytes];
-    let full = trits.len() / TRITS_PER_BYTE;
-    let chunks = trits.chunks_exact(TRITS_PER_BYTE);
-    let rem = chunks.remainder();
-    for (dst, c) in out[..full].iter_mut().zip(chunks) {
-        let d0 = to_digit(c[0]);
-        let d1 = to_digit(c[1]);
-        let d2 = to_digit(c[2]);
-        let d3 = to_digit(c[3]);
-        let d4 = to_digit(c[4]);
-        *dst = d0 + 3 * (d1 + 3 * (d2 + 3 * (d3 + 3 * d4)));
+/// Encode `src` 5-trits-per-byte into `dst[..src.len().div_ceil(5)]`.
+#[inline]
+fn pack5_into(src: &[Trit], dst: &mut [u8]) {
+    debug_assert_eq!(dst.len(), src.len().div_ceil(TRITS_PER_BYTE));
+    let full = src.len() / TRITS_PER_BYTE;
+    let (body, tail) = dst.split_at_mut(full);
+
+    for (d, c) in body.iter_mut().zip(src.chunks_exact(TRITS_PER_BYTE)) {
+        *d = to_digit(c[0])
+            + 3 * (to_digit(c[1])
+                + 3 * (to_digit(c[2]) + 3 * (to_digit(c[3]) + 3 * to_digit(c[4]))));
     }
-    if !rem.is_empty() {
-        const PLACE: [u8; 5] = [1, 3, 9, 27, 81];
-        let mut byte = 0u8;
-        for (i, &t) in rem.iter().enumerate() {
-            byte += to_digit(t) * PLACE[i];
+
+    let byte = match src[full * TRITS_PER_BYTE..] {
+        [] => 0,
+        [a] => PACK5_PLACE[0] * to_digit(a),
+        [a, b] => PACK5_PLACE[0] * to_digit(a) + PACK5_PLACE[1] * to_digit(b),
+        [a, b, c] => {
+            PACK5_PLACE[0] * to_digit(a)
+                + PACK5_PLACE[1] * to_digit(b)
+                + PACK5_PLACE[2] * to_digit(c)
         }
-        out[full] = byte;
+        [a, b, c, d] => {
+            PACK5_PLACE[0] * to_digit(a)
+                + PACK5_PLACE[1] * to_digit(b)
+                + PACK5_PLACE[2] * to_digit(c)
+                + PACK5_PLACE[3] * to_digit(d)
+        }
+        _ => unreachable!(),
+    };
+    if let Some(slot) = tail.first_mut() {
+        *slot = byte;
     }
+}
+
+/// Pack trits 5-per-byte (`3^5 = 243`, bit-identical to `zerocpu::ternary::pack5`)
+/// with zero intermediate heap allocations.
+#[inline]
+pub fn pack5_trits(trits: &[Trit]) -> Vec<u8> {
+    let mut out = vec![0u8; trits.len().div_ceil(TRITS_PER_BYTE)];
+    pack5_into(trits, &mut out);
     out
 }
 
 /// Unpack 5-per-byte via compile-time 243-entry L1 LUT, rejecting wrong lengths and codes >= 243.
+#[inline]
 pub fn unpack5_trits(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
     let expected = len.div_ceil(TRITS_PER_BYTE);
     if bytes.len() != expected {
@@ -99,17 +123,19 @@ pub fn unpack5_trits(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
             bytes.len()
         ));
     }
-    let mut out = Vec::with_capacity(len);
     let full = len / TRITS_PER_BYTE;
     let rem = len % TRITS_PER_BYTE;
-    for &b in &bytes[..full] {
+    let mut out = Vec::with_capacity(len);
+
+    let (body, tail) = bytes.split_at(full);
+    for &b in body {
         if b >= 243 {
             return Err(format!("non-ternary pack5 byte: {b}"));
         }
         out.extend_from_slice(&PACK5_DECODE_LUT[b as usize]);
     }
     if rem != 0 {
-        let b = bytes[full];
+        let b = tail[0];
         if b >= 243 {
             return Err(format!("non-ternary pack5 byte: {b}"));
         }
@@ -120,7 +146,8 @@ pub fn unpack5_trits(bytes: &[u8], len: usize) -> Result<Vec<Trit>, String> {
 
 /// Pack two progressive balanced-ternary planes (`plane0` + `plane1`, `arXiv:2611.34402`)
 /// into a single nested Base-243 buffer `[pack5(plane0) || pack5(plane1)]`, bit-identical
-/// to `zerocpu::ternary::pack5_residual`.
+/// to `zerocpu::ternary::pack5_residual`, with a single heap allocation.
+#[inline]
 pub fn pack5_residual_trits(plane0: &[Trit], plane1: &[Trit]) -> Result<Vec<u8>, String> {
     if plane0.len() != plane1.len() {
         return Err(format!(
@@ -129,8 +156,11 @@ pub fn pack5_residual_trits(plane0: &[Trit], plane1: &[Trit]) -> Result<Vec<u8>,
             plane1.len()
         ));
     }
-    let mut out = pack5_trits(plane0);
-    out.extend_from_slice(&pack5_trits(plane1));
+    let stride = plane0.len().div_ceil(TRITS_PER_BYTE);
+    let mut out = vec![0u8; stride * 2];
+    let (lo, hi) = out.split_at_mut(stride);
+    pack5_into(plane0, lo);
+    pack5_into(plane1, hi);
     Ok(out)
 }
 
@@ -167,16 +197,18 @@ pub fn unpack5_residual_trits(
 }
 
 /// Fixed-point Q16.16 threshold for an A6P detail level, as an `f32`.
+#[inline]
 pub fn qdelta_threshold(level: usize) -> Result<f32, String> {
     if level >= QDELTA_LEVELS {
         return Err(format!("level must be < {QDELTA_LEVELS}, got {level}"));
     }
-    Ok(trit::delta_for_level(level).map_err(|e| e.to_string())? as f32 / Q as f32)
+    Ok(trit::delta_for_level(level).map_err(|e| e.to_string())? as f32 / Q_F32)
 }
 
 /// Quantize with the ultra-graph A6P rule: values are converted to Q16.16, then
 /// thresholded at `delta_for_level`. Inclusive comparisons, unlike the core's
 /// strict Δ rule, so a value exactly at the threshold survives.
+#[inline]
 pub fn qdelta_quantize(weights: &[f32], level: usize) -> Result<Vec<Trit>, String> {
     let delta = trit::delta_for_level(level).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(weights.len());
@@ -200,28 +232,32 @@ pub fn qdelta_quantize(weights: &[f32], level: usize) -> Result<Vec<Trit>, Strin
 /// Streams 512-lane L1-resident stack tiles directly into `zerocpu::ternary::dot_ternary`
 /// (which dispatches to ARM64 NEON `dot_i8` on aarch64), eliminating heap allocations while
 /// preserving `#![forbid(unsafe_code)]`.
+#[inline]
 pub fn dot_ternary_i8(weights: &[Trit], activations: &[i8]) -> Result<i64, String> {
     if weights.len() != activations.len() {
         return Err("ternary dot length mismatch".into());
     }
     const TILE: usize = 512;
+
+    let n_head = (weights.len() / TILE) * TILE;
+    let (w_head, w_tail) = weights.split_at(n_head);
+    let (a_head, a_tail) = activations.split_at(n_head);
+
     let mut w_buf = [0i8; TILE];
     let mut total = 0i64;
-    let mut w_chunks = weights.chunks_exact(TILE);
-    let mut a_chunks = activations.chunks_exact(TILE);
-    for (wc, ac) in (&mut w_chunks).zip(&mut a_chunks) {
+
+    for (wc, ac) in w_head.chunks_exact(TILE).zip(a_head.chunks_exact(TILE)) {
         for (dst, &t) in w_buf.iter_mut().zip(wc) {
             *dst = t.as_i8();
         }
         total += zerocpu::ternary::dot_ternary(&w_buf, ac);
     }
-    let w_rem = w_chunks.remainder();
-    if !w_rem.is_empty() {
-        let a_rem = a_chunks.remainder();
-        for (dst, &t) in w_buf[..w_rem.len()].iter_mut().zip(w_rem) {
+    if !w_tail.is_empty() {
+        let n = w_tail.len();
+        for (dst, &t) in w_buf[..n].iter_mut().zip(w_tail) {
             *dst = t.as_i8();
         }
-        total += zerocpu::ternary::dot_ternary(&w_buf[..w_rem.len()], a_rem);
+        total += zerocpu::ternary::dot_ternary(&w_buf[..n], a_tail);
     }
     Ok(total)
 }
@@ -259,7 +295,7 @@ mod tests {
     #[test]
     fn qdelta_thresholds_follow_the_ultragraph_table() {
         assert_eq!(qdelta_threshold(0).unwrap(), 0.25);
-        assert_eq!(qdelta_threshold(14).unwrap(), 1.0 / Q as f32);
+        assert_eq!(qdelta_threshold(14).unwrap(), 1.0 / Q_F32);
         assert!(qdelta_threshold(QDELTA_LEVELS).is_err());
     }
 

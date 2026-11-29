@@ -6,10 +6,13 @@
 //! heavy-tailed channel outliers uniformly across all `G` coordinates while
 //! preserving L2 norm and inner products exactly (`(x H_G)(W H_G)^T = x W^T`).
 //!
-//! Uses fused radix-4 register butterflies, `split_at_mut` bounds-check-elided
-//! vectorizable stages, and 16×16 cache-tiled transposes (`#![forbid(unsafe_code)]`).
+//! Uses fused radix-8 register butterflies, `split_at_mut` bounds-check-elided
+//! vectorizable stages, an in-place tiled column transform for `fwht_2d` (no
+//! full matrix transposes), and a fused scale+overflow pass
+//! (`#![forbid(unsafe_code)]`).
 
 /// In-place orthonormal block-wise Walsh-Hadamard transform of size `block_size`.
+#[inline]
 pub fn fwht_in_place(weights: &mut [f32], block_size: usize) -> Result<(), String> {
     if block_size == 0 || !block_size.is_power_of_two() {
         return Err(format!(
@@ -107,48 +110,35 @@ fn fwht_single_block_f32(block: &mut [f32], inv_sqrt: f32) -> Result<(), String>
         stride = step;
     }
 
-    // Scale in-place and guard against overflow.
+    // Fused scale + overflow check (inputs are already validated finite by callers,
+    // so any NaN from ∞ - ∞ always has a ±∞ sibling that propagates into `max_abs`).
+    let mut max_abs = 0.0f32;
     for v in block.iter_mut() {
-        *v *= inv_sqrt;
+        let s = *v * inv_sqrt;
+        *v = s;
+        max_abs = max_abs.max(s.abs());
     }
-    if block.iter().any(|v| !v.is_finite()) {
+    if !max_abs.is_finite() {
         return Err("hadamard transform overflowed f32".into());
     }
     Ok(())
 }
 
 /// Apply an orthonormal block-wise Walsh-Hadamard transform of size `block_size`.
+#[inline]
 pub fn fwht_blocks(weights: &[f32], block_size: usize) -> Result<Vec<f32>, String> {
     let mut out = weights.to_vec();
     fwht_in_place(&mut out, block_size)?;
     Ok(out)
 }
 
-/// Cache-blocked 16×16 tiled transpose (`rows x cols` -> `cols x rows`).
-fn transpose_tiled(src: &[f32], dst: &mut [f32], rows: usize, cols: usize) {
-    const TILE: usize = 16;
-    let mut r0 = 0usize;
-    while r0 < rows {
-        let r_end = (r0 + TILE).min(rows);
-        let mut c0 = 0usize;
-        while c0 < cols {
-            let c_end = (c0 + TILE).min(cols);
-            for r in r0..r_end {
-                let src_row = &src[r * cols..];
-                for c in c0..c_end {
-                    dst[c * rows + r] = src_row[c];
-                }
-            }
-            c0 += TILE;
-        }
-        r0 += TILE;
-    }
-}
-
 /// Apply a two-sided orthonormal block-wise Walsh-Hadamard transform `H_L W H_R`
 /// to a row-major `rows x cols` matrix (block size `block_size` on both axes).
 ///
 /// Self-inverse (`fwht_2d(&fwht_2d(w, r, c, g)?, r, c, g)? ≈ w`) and L2-preserving.
+///
+/// Uses a single `rows * cols` buffer plus a small `block_size × min(16, cols)` L1
+/// scratch tile instead of full matrix transposes (2× lower peak memory & traffic).
 pub fn fwht_2d(
     weights: &[f32],
     rows: usize,
@@ -179,15 +169,51 @@ pub fn fwht_2d(
             "hadamard 2d shape {rows}x{cols} is not divisible by block_size {block_size}"
         ));
     }
+    // Validate input finiteness up front so `f32::max` in `fwht_single_block_f32`
+    // can never mask an input NaN (IEEE-754 `0.0_f32.max(NaN) == 0.0`).
+    if weights.iter().any(|w| !w.is_finite()) {
+        return Err("hadamard input contains non-finite weight".into());
+    }
+    if block_size == 1 {
+        return Ok(weights.to_vec());
+    }
 
-    // 1. Right-multiply in-place (`W H_R`).
+    let inv_sqrt = (1.0f64 / (block_size as f64).sqrt()) as f32;
     let mut buf = weights.to_vec();
-    fwht_in_place(&mut buf, block_size)?;
-    // 2. Tiled transpose -> transform columns in-place -> tiled transpose back into `buf`.
-    let mut transposed = vec![0.0f32; expected];
-    transpose_tiled(&buf, &mut transposed, rows, cols);
-    fwht_in_place(&mut transposed, block_size)?;
-    transpose_tiled(&transposed, &mut buf, cols, rows);
+
+    // 1. Row transform (`W H_R`): block-aligned, so no block crosses a row.
+    for block in buf.chunks_exact_mut(block_size) {
+        fwht_single_block_f32(block, inv_sqrt)?;
+    }
+
+    // 2. Column transform (`H_L W H_R`): tiled in-place in L1 scratch.
+    let tile_c = 16.min(cols);
+    let mut scratch = vec![0.0f32; block_size * tile_c];
+    let mut col_buf = vec![0.0f32; block_size];
+
+    for r0 in (0..rows).step_by(block_size) {
+        for c0 in (0..cols).step_by(tile_c) {
+            let nc = (c0 + tile_c).min(cols) - c0;
+
+            for k in 0..block_size {
+                scratch[k * nc..][..nc].copy_from_slice(&buf[(r0 + k) * cols + c0..][..nc]);
+            }
+
+            for j in 0..nc {
+                for (k, slot) in col_buf.iter_mut().enumerate() {
+                    *slot = scratch[k * nc + j];
+                }
+                fwht_single_block_f32(&mut col_buf, inv_sqrt)?;
+                for (k, &val) in col_buf.iter().enumerate() {
+                    scratch[k * nc + j] = val;
+                }
+            }
+
+            for k in 0..block_size {
+                buf[(r0 + k) * cols + c0..][..nc].copy_from_slice(&scratch[k * nc..][..nc]);
+            }
+        }
+    }
     Ok(buf)
 }
 
@@ -282,6 +308,7 @@ mod tests {
         assert!(fwht_blocks(&[1.0; 128], 96).is_err());
         assert!(fwht_blocks(&[1.0; 100], 64).is_err());
         assert!(fwht_blocks(&[f32::NAN, 0.0, 0.0, 0.0], 4).is_err());
+        assert!(fwht_2d(&[f32::NAN, 0.0, 0.0, 0.0], 2, 2, 2).is_err());
         assert!(fwht_2d(&[1.0; 64], 8, 8, 16).is_err());
         assert!(fwht_2d(&[1.0; 64], 4, 8, 4).is_err());
     }

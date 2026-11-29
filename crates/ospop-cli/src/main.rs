@@ -218,6 +218,31 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         out: Option<PathBuf>,
     },
+    /// Ultra-`p/q`-MaxText (`FP_OPS = 0`): causal GQA + Integer RoPE + RMSNorm + SwiGLU
+    /// decoder layer with continued-fraction `p/q * 2^m` progressive 1-plane/2-plane bitplanes.
+    Maxtext {
+        /// Decoder layer index (0..total_layers).
+        #[arg(long, default_value_t = 14)]
+        layer: usize,
+        /// Model hidden dimension (power of 2 enables orthogonal Hadamard).
+        #[arg(long, default_value_t = 256)]
+        d_model: usize,
+        /// Query attention heads.
+        #[arg(long, default_value_t = 8)]
+        n_heads: usize,
+        /// Key/Value GQA heads.
+        #[arg(long, default_value_t = 2)]
+        n_kv_heads: usize,
+        /// SwiGLU intermediate MLP width.
+        #[arg(long, default_value_t = 512)]
+        mlp_dim: usize,
+        /// Causal sequence length to execute.
+        #[arg(long, default_value_t = 16)]
+        seq_len: usize,
+        /// Deterministic seed.
+        #[arg(long, default_value_t = 108)]
+        seed: u64,
+    },
     /// Read an ospop snapshot, or a safetensors checkpoint (F32/F16/BF16), from stdin or a file.
     Load { path: Option<PathBuf> },
 }
@@ -1006,6 +1031,89 @@ fn run() -> Result<(), String> {
                 if cli.eli5 {
                     println!(
                         "\nELI5: Instead of training in floats and snapping to {{-1,0,+1}} later, every step trains directly on the sphere with integer Hadamard + ternary switches and rolls back spikes automatically."
+                    );
+                }
+            }
+            return Ok(());
+        }
+        Command::Maxtext {
+            layer,
+            d_model,
+            n_heads,
+            n_kv_heads,
+            mlp_dim,
+            seq_len,
+            seed,
+        } => {
+            use ospop_sphere::ultra_pq_maxtext::{
+                run_ultra_pq_maxtext_pipeline, UltraPqMaxTextConfig,
+            };
+            let head_dim = (d_model / n_heads.max(1)).max(4);
+            let cfg = UltraPqMaxTextConfig {
+                layer_idx: layer,
+                total_layers: 32,
+                d_model,
+                n_heads,
+                n_kv_heads,
+                head_dim,
+                mlp_dim,
+                hadamard: true,
+            };
+            let r = run_ultra_pq_maxtext_pipeline(cfg, seq_len, seed);
+            let value = serde_json::json!({
+                "op": "ultra_pq_maxtext",
+                "fp_ops": 0,
+                "layer": layer,
+                "d_model": d_model,
+                "gqa": format!("{n_heads}Q:{n_kv_heads}KV"),
+                "head_dim": head_dim,
+                "mlp_dim": mlp_dim,
+                "seq_len": seq_len,
+                "packed_bytes": r.packed_bytes,
+                "fp32_bytes": r.fp32_bytes,
+                "pow2_scale_mse_q16": r.pow2_scale_mse_q16,
+                "pq_cf_mse_q16": r.pq_cf_mse_q16,
+                "two_plane_mse_q16": r.two_plane_mse_q16,
+                "seq_output_witness": format!("0x{:08x}", r.seq_output_witness_u32),
+                "safetensors_bytes": r.safetensors_bytes,
+                "safetensors_tensors": r.safetensors_tensors,
+                "frame64_ok": r.frame64_ok,
+                "usp_4way_parity": r.usp_4way_parity,
+                "usp_witness": format!("0x{:08x}", r.usp_witness_u32),
+            });
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "ultra-p/q-maxtext (layer {layer}/32, d={d_model}, GQA {n_heads}Q:{n_kv_heads}KV, mlp={mlp_dim}, seq={seq_len}, FP_OPS=0)"
+                );
+                println!(
+                    "  footprint : {} B packed vs {} B FP32 ({:.2}x smaller)",
+                    r.packed_bytes,
+                    r.fp32_bytes,
+                    r.fp32_bytes as f64 / r.packed_bytes.max(1) as f64
+                );
+                println!(
+                    "  scale MSE : 1p-pow2={} | 1p-CF-p/q={} | 2p-progressive-p/q={} ({:.2}x lower)",
+                    r.pow2_scale_mse_q16,
+                    r.pq_cf_mse_q16,
+                    r.two_plane_mse_q16,
+                    r.pq_cf_mse_q16 as f64 / r.two_plane_mse_q16.max(1) as f64
+                );
+                println!(
+                    "  wire/USP  : SafeTensors={} B ({} tensors) | 8BQ0 | Frame64={} | USP 4-way={} (0x{:08x})",
+                    r.safetensors_bytes,
+                    r.safetensors_tensors,
+                    r.frame64_ok,
+                    r.usp_4way_parity,
+                    r.usp_witness_u32
+                );
+                if cli.eli5 {
+                    println!(
+                        "\nELI5: An entire MaxText Transformer decoder layer (GQA attention, RoPE rotation, RMSNorm, SwiGLU) ran with zero floating-point math using exact p/q fractions and 2-plane ternary switches."
                     );
                 }
             }

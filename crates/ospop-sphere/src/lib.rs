@@ -21,6 +21,7 @@ pub mod safetensors_wire;
 pub mod sphere_autograd;
 pub mod sphere_loop108;
 pub mod sphere_tree;
+pub mod ultra_pq_maxtext;
 
 /// Fixed-point Q16 unit (`1.0 == 65536`).
 pub const Q16_ONE: i32 = 1 << 16;

@@ -1,0 +1,6 @@
+[package]
+name = "phx-usp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PHX (+) USP bare-metal #![no_std] #![forbid(unsafe_code)] FP_OPS=0 fusion substrate: Unified Slice, single-source ternary/Hadamard/DWM kernels, 64B PhxDispatchPacket, 13-sentinel Doorbell, and 4 bit-identical backends (Cpu, Apple, Amd, Nvidia)"

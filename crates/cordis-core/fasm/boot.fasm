@@ -1,0 +1,44 @@
+; crates/cordis-core/fasm/boot.fasm
+; Bare-metal x86-64 ELF64 entry + 64 KiB aligned stack + .bss zero + sti;hlt cooperative idle
+format ELF64
+
+STACK_SIZE = 64 * 1024
+
+section '.text' executable align 16
+public _start
+public cpu_idle
+extrn __bss_start
+extrn __bss_end
+extrn kernel_main
+
+_start:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    mov rsp, stack_top
+    and rsp, -16
+
+    mov rdi, __bss_start
+    mov rcx, __bss_end
+    sub rcx, rdi
+    xor al, al
+    rep stosb
+
+    call kernel_main
+
+.hang:
+    hlt
+    jmp .hang
+
+cpu_idle:
+    sti
+    hlt
+    cli
+    ret
+
+section '.bss' writeable align 16
+stack_bottom: rb STACK_SIZE
+stack_top:

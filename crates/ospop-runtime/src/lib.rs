@@ -13,7 +13,7 @@ use ospop_core::{
     ultragraph,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub use ospop_core::dwm::DirectionAxis as DwmAxis;
 pub use ospop_core::loopkit::LoopGoal as RatchetGoal;
@@ -245,7 +245,10 @@ impl Runtime {
         let delta_l2_mean = stacked
             .iter()
             .zip(base_w)
-            .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+            .map(|(a, b)| {
+                let d = f64::from(*a) - f64::from(*b);
+                d * d
+            })
             .sum::<f64>()
             / base_w.len() as f64;
         let mut out = json!({
@@ -371,51 +374,58 @@ impl Runtime {
                             Threshold::Fixed(v) => Some(*v),
                         };
                         let groups = quantize::quantize(weights, *group_size, t)?;
-                        (
-                            groups
-                                .iter()
-                                .flat_map(|g| g.trits().iter().copied())
-                                .collect(),
-                            "ternary",
-                        )
+                        let mut out = Vec::with_capacity(weights.len());
+                        for g in &groups {
+                            out.extend_from_slice(g.trits());
+                        }
+                        (out, "ternary")
                     }
                     Scheme::Qdelta { level } => {
                         (ultragraph::qdelta_quantize(weights, *level)?, "qdelta")
                     }
                 };
 
-                // Per-group scale over the surviving weights, then reconstruction.
-                let mut scales = Vec::new();
-                let mut reconstructed = Vec::with_capacity(trits.len());
+                // Fused zero-alloc-per-group scale reduction + reconstruction + MSE.
+                debug_assert_eq!(trits.len(), weights.len());
+                let group_size_val = *group_size;
+                let n_groups = trits.len().div_ceil(group_size_val);
+                let mut scales: Vec<f32> = Vec::with_capacity(n_groups);
+                let mut reconstructed: Vec<f32> = Vec::with_capacity(trits.len());
                 let mut zeros = 0usize;
                 let mut sq_error = 0.0f64;
-                let mut offset = 0usize;
-                for chunk in trits.chunks(*group_size) {
-                    let picked: Vec<f32> = chunk
-                        .iter()
-                        .zip(&weights[offset..offset + chunk.len()])
-                        .filter(|(t, _)| **t != Trit::Zero)
-                        .map(|(_, w)| w.abs())
-                        .collect();
-                    let scale = if picked.is_empty() {
+
+                for (t_chunk, w_chunk) in trits
+                    .chunks(group_size_val)
+                    .zip(weights.chunks(group_size_val))
+                {
+                    let mut sum_abs = 0.0f64;
+                    let mut n_nonzero = 0usize;
+                    for (t, w) in t_chunk.iter().zip(w_chunk) {
+                        if *t != Trit::Zero {
+                            sum_abs += f64::from(w.abs());
+                            n_nonzero += 1;
+                        }
+                    }
+                    let scale = if n_nonzero == 0 {
                         0.0
                     } else {
-                        picked.iter().map(|w| f64::from(*w)).sum::<f64>() / picked.len() as f64
+                        sum_abs / n_nonzero as f64
                     };
-                    for (t, w) in chunk.iter().zip(&weights[offset..offset + chunk.len()]) {
-                        if *t == Trit::Zero {
-                            zeros += 1;
-                        }
-                        let value = match t {
+
+                    for (t, w) in t_chunk.iter().zip(w_chunk) {
+                        let v = match t {
                             Trit::Neg => -scale,
-                            Trit::Zero => 0.0,
+                            Trit::Zero => {
+                                zeros += 1;
+                                0.0
+                            }
                             Trit::Pos => scale,
                         };
-                        reconstructed.push(value as f32);
-                        sq_error += (value - f64::from(*w)).powi(2);
+                        reconstructed.push(v as f32);
+                        let d = v - f64::from(*w);
+                        sq_error += d * d;
                     }
                     scales.push(scale as f32);
-                    offset += chunk.len();
                 }
                 let mse = sq_error / trits.len() as f64;
 
@@ -430,7 +440,10 @@ impl Runtime {
                     let u_sq: f64 = unrot
                         .iter()
                         .zip(raw_weights)
-                        .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+                        .map(|(a, b)| {
+                            let d = f64::from(*a) - f64::from(*b);
+                            d * d
+                        })
                         .sum();
                     let u_mse = u_sq / trits.len() as f64;
                     let rel = (mse - u_mse).abs() / mse.max(1e-12);
@@ -510,14 +523,16 @@ impl Runtime {
                     (base_raw, target_raw)
                 };
 
-                let base_trits: Vec<Trit> = quantize::quantize(base_w, *group_size, None)?
-                    .into_iter()
-                    .flat_map(|g| g.trits().to_vec())
-                    .collect();
-                let target_trits: Vec<Trit> = quantize::quantize(target_w, *group_size, None)?
-                    .into_iter()
-                    .flat_map(|g| g.trits().to_vec())
-                    .collect();
+                let base_groups = quantize::quantize(base_w, *group_size, None)?;
+                let target_groups = quantize::quantize(target_w, *group_size, None)?;
+                let mut base_trits: Vec<Trit> = Vec::with_capacity(base_w.len());
+                let mut target_trits: Vec<Trit> = Vec::with_capacity(target_w.len());
+                for g in &base_groups {
+                    base_trits.extend_from_slice(g.trits());
+                }
+                for g in &target_groups {
+                    target_trits.extend_from_slice(g.trits());
+                }
                 let flips = quantize::trit_flip_stats(&base_trits, &target_trits)?;
 
                 // Compress the weight delta (target - base) into 1.58-bit trits and
@@ -570,13 +585,19 @@ impl Runtime {
                 let raw_delta_mse = target_w
                     .iter()
                     .zip(base_w)
-                    .map(|(t, b)| (f64::from(*t) - f64::from(*b)).powi(2))
+                    .map(|(t, b)| {
+                        let d = f64::from(*t) - f64::from(*b);
+                        d * d
+                    })
                     .sum::<f64>()
                     / n;
                 let patched_mse = target_w
                     .iter()
                     .zip(&applied)
-                    .map(|(t, a)| (f64::from(*t) - f64::from(*a)).powi(2))
+                    .map(|(t, a)| {
+                        let d = f64::from(*t) - f64::from(*a);
+                        d * d
+                    })
                     .sum::<f64>()
                     / n;
                 let energy_retained = if raw_delta_mse > 0.0 {
@@ -781,15 +802,12 @@ impl Runtime {
                 match view {
                     LensView::Ternary => {
                         let groups = quantize::quantize(weights, 128, None)?;
-                        let row: Vec<i8> = groups
-                            .iter()
-                            .flat_map(|g| g.trits())
-                            .map(|t| match t {
-                                Trit::Neg => -1,
-                                Trit::Zero => 0,
-                                Trit::Pos => 1,
-                            })
-                            .collect();
+                        let mut row: Vec<i8> = Vec::with_capacity(weights.len());
+                        row.extend(groups.iter().flat_map(|g| g.trits()).map(|t| match t {
+                            Trit::Neg => -1,
+                            Trit::Zero => 0,
+                            Trit::Pos => 1,
+                        }));
                         Ok(
                             json!({ "op": "lens", "view": "ternary", "tensor": tensor, "trits": row }),
                         )
@@ -798,8 +816,9 @@ impl Runtime {
                         let groups = quantize::quantize(weights, 128, None)?;
                         let mut buckets = [0usize; 10];
                         for g in &groups {
-                            let zeros = g.trits().iter().filter(|t| **t == Trit::Zero).count();
-                            let frac = zeros as f32 / g.trits().len() as f32;
+                            let trits = g.trits();
+                            let zeros = trits.iter().filter(|t| **t == Trit::Zero).count();
+                            let frac = zeros as f32 / trits.len() as f32;
                             buckets[((frac * 9.0) as usize).min(9)] += 1;
                         }
                         Ok(
@@ -808,8 +827,9 @@ impl Runtime {
                     }
                     LensView::Heatmap => {
                         let width = 16usize;
-                        let rows: Vec<Vec<f32>> =
-                            weights.chunks(width).map(|c| c.to_vec()).collect();
+                        let mut rows: Vec<Vec<f32>> =
+                            Vec::with_capacity(weights.len().div_ceil(width));
+                        rows.extend(weights.chunks(width).map(|c| c.to_vec()));
                         Ok(
                             json!({ "op": "lens", "view": "heatmap", "tensor": tensor, "width": width, "rows": rows }),
                         )
@@ -875,29 +895,22 @@ impl Runtime {
             Program::Prune { root } => {
                 let s = self.snapshot()?;
                 let g = s.graph();
-                let reached = g.reachable(root)?;
-                let kept = s
+                let reached_set: HashSet<String> = g.reachable(root)?.into_iter().collect();
+                let pruned_tensors: BTreeMap<String, Vec<f32>> = s
                     .tensors()
-                    .keys()
-                    .filter(|k| reached.contains(k))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let dropped = s.tensors().len() - kept.len();
-                // Pruning is a real transform: stage the pruned snapshot, then
-                // prove the operation is reversible via its own patch.
-                let pruned = Snapshot::new(
-                    s.tensors()
-                        .iter()
-                        .filter(|(k, _)| reached.contains(k))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect(),
-                )?;
+                    .iter()
+                    .filter(|(k, _)| reached_set.contains(k.as_str()))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                let kept = pruned_tensors.len();
+                let dropped = s.tensors().len() - kept;
+                let pruned = Snapshot::new(pruned_tensors)?;
                 let patch = s.diff(&pruned);
                 let restored = pruned.apply(&s.reverse(&patch)?)?;
                 Ok(json!({
                     "op": "prune",
                     "root": root,
-                    "kept": kept.len(),
+                    "kept": kept,
                     "dropped": dropped,
                     "edges": g.edge_count(),
                     "pruned_id": pruned.id(),
@@ -987,6 +1000,7 @@ impl Runtime {
 /// Re-exported so adapters can report edits without depending on core types.
 pub type PatchEdit = Edit;
 
+#[inline]
 fn infer_matrix_shape(len: usize, explicit_rows: Option<usize>) -> Result<[usize; 2], String> {
     if len == 0 {
         return Err("DWM requires a non-empty tensor".into());

@@ -1,0 +1,6 @@
+[package]
+name = "cordis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bare-metal #![no_std] #![forbid(unsafe_code)] FP_OPS=0 CORDIS lifecycle kernel: Context trees, Fiber state machine, LIFO reversible Disposer effect stacks, and reactive inject convergence"

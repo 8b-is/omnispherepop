@@ -36,3 +36,9 @@ sha2 = "0.10"
 zerocpu = { version = "0.9.1", path = "third_party/ultra-graph/rust/zerocpu" }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

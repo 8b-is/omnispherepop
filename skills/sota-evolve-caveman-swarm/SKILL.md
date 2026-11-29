@@ -22,7 +22,8 @@ Run repeatable, parallel **SOTA evolution sprints** across `8b-is/phx`, `8b-is/o
 
 ### Phase 1: Brainstorm & Disjoint Swarm Spawn
 1. Title the swarm (`swarm {action: "title", ...}`).
-2. Assign **strictly disjoint write ownership** (never two authors in the same repo without `workspace: "share"`):
+2. For quota-saving dev-time background research/drafting/triage, offload to AMD Token Lab or NVIDIA NIM via `scripts/dev_bg_worker.sh --provider amd|nvidia --task "..."` (dev-time only — never shipped inside end-user local runtimes).
+3. Assign **strictly disjoint write ownership** (never two authors in the same repo without `workspace: "share"`):
    - `cave-phx`: owns `~/security/phx` (SOTA `#![no_std]` feature + tests + bump + README).
    - `cave-ospop`: owns `~/workspace/peterlodri-sec/omnispherepop` (SOTA `#![no_std]` kernel/CLI/bench + tests + bump + README).
    - `cave-audit`: read-only **Security & Chore Auditor** across all target repos.

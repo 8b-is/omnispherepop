@@ -5,8 +5,8 @@
 <h1 align="center">Omnispherepop (<code>ospop</code>)</h1>
 
 <p align="center">
-  <strong>Weight programming for humans and agents.</strong><br />
-  1.58-bit ternary PTQ · Any-Rate 2-plane progressive (<code>1.6 → 3.2+ bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet &amp; <code>llm-wiki</code> graph · 14-tool MCP server
+  <strong>Weight programming for humans and agents (`v1.10.0`).</strong><br />
+  1.58-bit ternary PTQ · Any-Rate progressive (<code>1.6 → 4.8 bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet · Bare-metal <code>CORDIS ⊕ PHX ⊕ WST ⊕ USP</code> fusion · Zero-float AllenAI &amp; NVIDIA ports · 14-tool MCP server
 </p>
 
 <p align="center">
@@ -171,6 +171,24 @@ Full reproducible numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and
 - **1.58-bit `s³` Cooperative MARL diffs beat dense FP16 MARL (`HuggingFaceSwarms/s3-maze`):** Trained only on `N=2` swarms (`6.5 min` on T4), `FP16 Base + ospop 1.58b MARL Diff` reached **`100.0%` solve** (`5.2` steps, `44.3%` redundancy, `+1.520` reward) at `N=4` (beating FP16 MARL `95.8%`) and **`100.0%`** at `N=6` (3× team-size scaling!).
 - **Math RLVR and Cooperative MARL are near-exact orthogonal:** Peak trit-flip bands separate by depth (`L12–L14` vs `L14–L19`), and even on shared Layer 14 `cos(ΔW_math, ΔW_marl) = -0.00015` (`o_proj`) / `+0.00038` (`down_proj`).
 - **SmoothQuant + Walsh-Hadamard fusion (`SQ(α=0.5) + had1`):** Cuts full `28/28` zero-shot 1.6-bpw PTQ KL **4.0×** (`11.76 → 2.94`).
+- **Live MLX-QUANT-LORA-OmnispherePop + PHX v1.4.0 + FieldScan (`Qwen3.5-4B-MLX-4bit`, M1 Max `4.04 GB` VRAM):** Published at https://huggingface.co/eightb/qwen35-4b-ospop-phx-fieldscan-v1.4. All 8 adapted Layer-31 + `pre_head` `ΔW` matrices packed via `ospop pack-delta --group-size 128 --hadamard` into **`26.37 MB` vs `456.13 MB` FP32 (`17.30×` smaller, `8/8 round_trip_ok: true`)**, where **`1.60 bpw` 1-plane OmnispherePop beat full BF16 QLoRA** on both validation perplexity (**`3.420` vs `3.527`**, `-4.36×` vs `14.904` base) and held-out accuracy (**`3/10` vs `2/10`**) by denoising overfitting residuals.
+
+---
+
+## Bare-Metal `CORDIS ⊕ PHX ⊕ WST ⊕ USP` Fusion & AllenAI/NVIDIA Ports (`v1.9.0–v1.10.0`)
+
+Omnispherepop extends its zero-unsafe CPU core into a **`#![no_std]` · `#![forbid(unsafe_code)]` · `FP_OPS = 0`** bare-metal substrate verified on both **`aarch64-unknown-none`** and **`x86_64-unknown-none`**:
+
+- **`cordis-core`** ([`crates/cordis-core`](crates/cordis-core)): Zero-unsafe scoped `Context` tree (`root`/`isolate`), `Fiber` lifecycle (`Pending → Loading → Active → Unloading → Disposed / Failed`), LIFO reversible `Disposer` rollback, reactive `inject` convergence, and `888 B` `FP_OPS = 0` FASM boot stub ([`boot.fasm`](crates/cordis-core/fasm/boot.fasm) + [`linker.ld`](crates/cordis-core/fasm/linker.ld)).
+- **`phx-usp`** ([`crates/phx-usp`](crates/phx-usp)): Single-source `ternary_gemm`, `hadamard_block_i32`, and `dwm_project_q16`, 64-byte `PhxDispatchPacket` + `PhxThoughtFrame64` (`PRINTABLE = HELD ∧ READ`), 13-sentinel `Doorbell` (`243..=255` + `TwoHeats` SM router), and 4 `PhxDispatchable` backends proven **byte-identical (`Cpu == Apple == Amd == Nvidia`, `witness=0x2dbeac03`)**.
+- **`wst-core` + `wst-hug`** ([`crates/wst-core`](crates/wst-core), [`crates/wst-hug`](crates/wst-hug)): Append-only Weight-Space-Time `UltraGraph` storing `PhxFrame64` edge receipts, `O(deg)` Edge Teleportation, and zero-float Q16 Irwin-Hall **Graph-Native Thompson Sampling (GNTS)**. Run `cargo run --release -p wst-hug --bin wst_bench`:
+
+| Optimizer (`budget = 24`, `layer.weight`) | Best MSE | Winning Action | Executions | Edge Teleportation | Wall Time |
+|---|---:|---|---:|---:|---:|
+| `loopkit::run_quantize_ratchet` | `0.023985` | `any-rate-3plane-hadamard` | `7` | `0%` | `216 µs` |
+| **CORDIS-WST GNTS (`FP_OPS = 0`)** | **`0.009400` (`2.55×` lower)** | `AnyRate { group_log2: 5, planes: 4, hadamard: true }` | `13` | **`11/24` (`45%`)** | `328 µs` |
+
+- **`ospop-ports`** ([`crates/ospop-ports`](crates/ospop-ports)): Zero-float, zero-dependency bare-metal Rust ports of top **AllenAI** (`DolmaBloom`, `DatamapRing`, `OLMo-core` dropless MoE permute/unpermute & `SkipStepAdamW`, `Longformer` `O(N·W)` sliding-window Q15 attention, `Liger` `O(1)`-RAM fused-linear cross-entropy, `rustberta-snli` Kleene scorer, `AllenNLP` Q14 LSTM) and **NVIDIA** (`cutile-rs` disjoint tiles, `CUTLASS/CuTe` const-generic `CuteLayout` + XOR bank-free swizzle, `nvFuser` static fusion scheduler, `Model-Optimizer` precision tiers, `Apex` multi-tensor apply, `NCCL` integer ring all-reduce, `Megatron-Core` router replay) primitives — with 2 verified `1/1 cycle/op` capsules live on `https://g8t.is` (`ospop_cute_swizzle_offset_u64` `8b3bb6bb9f454691c8000ea7ed6aef89`, `54 B`; `ospop_dolma_bloom_probe_mask_u64` `9f7647738fd0c71d65febc4fc7227fe2`, `35 B`).
 
 ---
 
@@ -195,11 +213,17 @@ Full reproducible numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and
 ## Repository Layout
 
 ```text
-crates/ospop-core       zero-unsafe core: trits, PTQ, 1D/2D Hadamard, Any-Rate, zero-float p/q*2^m (pqm), .ospop.safetensors, DWM/DWMIP, LoopKit, ultragraphs, snapshots
-crates/ospop-runtime    Program enum and Runtime::execute (single truth for CLI, MCP, browser)
+crates/ospop-core       zero-unsafe core: O(V+E) worklist graph, SWAR LUT ternary, PTQ, 1D/2D tiled Hadamard, Any-Rate, zero-float p/q*2^m (pqm), .ospop.safetensors, DWM/DWMIP, LoopKit, snapshots
+crates/ospop-runtime    ultra-optimized Program enum and Runtime::execute (single truth for CLI, MCP, browser)
 crates/ospop-academy    17 lessons across 5 tracks with observed checkpoints
 crates/ospop-cli        binary `ospop`
 crates/ospop-mcp        binary `ospop-mcp`, 14-tool MCP over stdio
+crates/cordis-core      #![no_std] #![forbid(unsafe_code)] FP_OPS=0 CORDIS lifecycle kernel + FASM x86-64 boot.fasm & linker.ld
+crates/phx-usp          #![no_std] #![forbid(unsafe_code)] FP_OPS=0 PHX (+) USP 64B packet, 13-sentinel Doorbell & 4 bit-identical backends
+crates/wst-core         #![no_std] #![forbid(unsafe_code)] FP_OPS=0 Weight-Space-Time UltraGraph, Edge Teleportation & Q16 GNTS Thompson sampler
+crates/wst-hug          CORDIS (+) PHX (+) WST (+) USP hugging plugin & live `wst_bench` binary
+crates/ospop-ports      #![no_std] #![forbid(unsafe_code)] FP_OPS=0 bare-metal AllenAI & NVIDIA algorithm ports
+hf-kernel-ospop-pqm-triton/ Hugging Face Kernel Hub package for zero-float PQM Any-Rate 2-Plane Triton GPU kernels
 kernels/triton/         zero-float-PTX p/q*2^m 1-plane & fused 2-plane Any-Rate Triton GPU kernels + 28-layer Qwen3 bench
 notebooks/              3 runnable Colab / Jupyter notebooks
 docs/ARCHITECTURE.md    full systems architecture reference manual (diagrams, design decisions, wire formats)

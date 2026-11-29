@@ -5,8 +5,8 @@
 <h1 align="center">Omnispherepop (<code>ospop</code>)</h1>
 
 <p align="center">
-  <strong>Weight programming for humans and agents (`v1.10.0`).</strong><br />
-  1.58-bit ternary PTQ · Any-Rate progressive (<code>1.6 → 4.8 bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet · Bare-metal <code>CORDIS ⊕ PHX ⊕ WST ⊕ USP</code> fusion · Zero-float AllenAI &amp; NVIDIA ports · 14-tool MCP server
+  <strong>Weight programming for humans and agents (`v1.11.0`).</strong><br />
+  1.58-bit ternary PTQ · Any-Rate progressive (<code>1.6 → 4.8 bpw</code>) · Zero-float <code>p/q · 2^m</code> Rust &amp; Triton kernels · 1D/2D Walsh-Hadamard · JNSP stackable <code>.ospop.safetensors</code> diffs · Ablagent / DWMIP · LoopKit ratchet · Bare-metal <code>CORDIS ⊕ PHX ⊕ WST ⊕ USP</code> fusion · Zero-float AllenAI &amp; NVIDIA ports · Sovereign <code>ospop-sphere</code> 108-bead Q16 STE QAT &amp; MaxText bridge · 14-tool MCP server
 </p>
 
 <p align="center">
@@ -189,6 +189,7 @@ Omnispherepop extends its zero-unsafe CPU core into a **`#![no_std]` · `#![forb
 | **CORDIS-WST GNTS (`FP_OPS = 0`)** | **`0.009400` (`2.55×` lower)** | `AnyRate { group_log2: 5, planes: 4, hadamard: true }` | `13` | **`11/24` (`45%`)** | `328 µs` |
 
 - **`ospop-ports`** ([`crates/ospop-ports`](crates/ospop-ports)): Zero-float, zero-dependency bare-metal Rust ports of top **AllenAI** (`DolmaBloom`, `DatamapRing`, `OLMo-core` dropless MoE permute/unpermute & `SkipStepAdamW`, `Longformer` `O(N·W)` sliding-window Q15 attention, `Liger` `O(1)`-RAM fused-linear cross-entropy, `rustberta-snli` Kleene scorer, `AllenNLP` Q14 LSTM) and **NVIDIA** (`cutile-rs` disjoint tiles, `CUTLASS/CuTe` const-generic `CuteLayout` + XOR bank-free swizzle, `nvFuser` static fusion scheduler, `Model-Optimizer` precision tiers, `Apex` multi-tensor apply, `NCCL` integer ring all-reduce, `Megatron-Core` router replay) primitives — with 2 verified `1/1 cycle/op` capsules live on `https://g8t.is` (`ospop_cute_swizzle_offset_u64` `8b3bb6bb9f454691c8000ea7ed6aef89`, `54 B`; `ospop_dolma_bloom_probe_mask_u64` `9f7647738fd0c71d65febc4fc7227fe2`, `35 B`).
+- **`ospop-sphere` (`v1.11.0`, `ospop sphere-loop`)** ([`crates/ospop-sphere`](crates/ospop-sphere)): Sovereign `#![no_std]`, `#![forbid(unsafe_code)]`, `FP_OPS = 0` MaxText/Flax → HF/OSPOP `PARAM_MAPPING` + single-pass fused stride-transposed Walsh-Hadamard ternary packer (`15.06×` smaller than FP32 on `128×256` in `410 µs`) + zero-dequantization dual-bitplane GEMV + `#![no_std]` SafeTensors & `8BQ0` wire codecs + pure-functional JAX-like `SphereMlpParams` Q16 reverse-mode autograd (`0` hot-loop allocations) + **`SphereLoop108`** (`108` beads, Ternary STE QAT + orthogonal Hadamard + exact integer Hypersphere Geodesic Projection + `SkipStepAdamW` + `CORDIS` rollback guard + 4-backend `PHX-USP` parity). Live ablation (`cargo run --release -p ospop-sphere --example sphere_108_bench`): drives quantized ternary inference MSE down to **`135`** vs **`644`** for apples-to-apples Baseline PTQ (**`4.77×` lower MSE**, `8.0 ms`, `USP witness=0xb9488335`). Backed by 2 verified `1/1 cycle/op` capsules live on `https://g8t.is`: `ospop_sphere_ste_proj_u64` (`c5e2a0a729faf7e0a64093b99fb2f102`, `54 B`) and `ospop_maxtext_transpose_idx_u64` (`11e22400d4e7616fb056cb7c2a80e10c`, `47 B`).
 
 ---
 
@@ -223,6 +224,7 @@ crates/phx-usp          #![no_std] #![forbid(unsafe_code)] FP_OPS=0 PHX (+) USP 
 crates/wst-core         #![no_std] #![forbid(unsafe_code)] FP_OPS=0 Weight-Space-Time UltraGraph, Edge Teleportation & Q16 GNTS Thompson sampler
 crates/wst-hug          CORDIS (+) PHX (+) WST (+) USP hugging plugin & live `wst_bench` binary
 crates/ospop-ports      #![no_std] #![forbid(unsafe_code)] FP_OPS=0 bare-metal AllenAI & NVIDIA algorithm ports
+crates/ospop-sphere     #![no_std] #![forbid(unsafe_code)] FP_OPS=0 MaxText/SafeTensors/.8bq bridge + JAX-like SphereTree Q16 autograd + 108-bead Spherical STE QAT loop
 hf-kernel-ospop-pqm-triton/ Hugging Face Kernel Hub package for zero-float PQM Any-Rate 2-Plane Triton GPU kernels
 kernels/triton/         zero-float-PTX p/q*2^m 1-plane & fused 2-plane Any-Rate Triton GPU kernels + 28-layer Qwen3 bench
 notebooks/              3 runnable Colab / Jupyter notebooks

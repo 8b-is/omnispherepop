@@ -20,5 +20,6 @@ path = "src/main.rs"
 ospop-core.workspace = true
 ospop-runtime.workspace = true
 ospop-academy.workspace = true
+ospop-sphere.workspace = true
 clap.workspace = true
 serde_json.workspace = true

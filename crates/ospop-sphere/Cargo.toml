@@ -1,0 +1,11 @@
+[package]
+name = "ospop-sphere"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sovereign #![no_std] #![forbid(unsafe_code)] FP_OPS=0 MaxText/Orbax->SafeTensors/.8bq fused transposing quantizer + pure-functional JAX-like SphereTree Q16 autograd + 108-bead Spherical STE QAT loop fused with SkipStepAdamW, CORDIS rollback, and PHX-USP 4-backend verification"
+
+[dependencies]
+cordis-core = { workspace = true }
+ospop-ports = { workspace = true }
+phx-usp = { workspace = true }

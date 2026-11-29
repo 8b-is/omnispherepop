@@ -193,6 +193,31 @@ enum Command {
     },
     /// Explain a topic in plain language.
     Explain { topic: String },
+    /// Sovereign zero-float (`FP_OPS = 0`) JAX-like 108-bead Spherical STE QAT loop +
+    /// MaxText/SafeTensors/.8bq bridge + 4-backend PHX-USP verification (`{<3,<3,<3 x 108}`).
+    SphereLoop {
+        /// Number of beads in the spherical training loop (default: 108).
+        #[arg(long, default_value_t = 108)]
+        beads: usize,
+        /// Batch size for synthetic spherical teacher evaluation.
+        #[arg(long, default_value_t = 64)]
+        batch: usize,
+        /// Input dimension (power of 2 enables orthogonal Hadamard rotation).
+        #[arg(long, default_value_t = 16)]
+        in_dim: usize,
+        /// Hidden layer width (power of 2 enables orthogonal Hadamard rotation).
+        #[arg(long, default_value_t = 32)]
+        hidden_dim: usize,
+        /// Output dimension.
+        #[arg(long, default_value_t = 4)]
+        out_dim: usize,
+        /// Deterministic SplitMix64 seed.
+        #[arg(long, default_value_t = 108)]
+        seed: u64,
+        /// Optional path to write the quantized `.safetensors` output.
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+    },
     /// Read an ospop snapshot, or a safetensors checkpoint (F32/F16/BF16), from stdin or a file.
     Load { path: Option<PathBuf> },
 }
@@ -875,6 +900,117 @@ fn run() -> Result<(), String> {
             None,
         ),
         Command::Explain { topic } => (Program::Explain { topic }, None),
+        Command::SphereLoop {
+            beads,
+            batch,
+            in_dim,
+            hidden_dim,
+            out_dim,
+            seed,
+            out,
+        } => {
+            use ospop_sphere::safetensors_wire::SafeTensorsBuilder;
+            use ospop_sphere::sphere_loop108::{
+                make_spherical_teacher_dataset_q16, run_sphere_loop_108, SphereLoopConfig,
+            };
+            use ospop_sphere::sphere_tree::SphereMlpParams;
+
+            let (x, y) = make_spherical_teacher_dataset_q16(batch, in_dim, out_dim, seed);
+            let init = SphereMlpParams::init_deterministic(in_dim, hidden_dim, out_dim, seed ^ 0x108);
+
+            let mut ptq_cfg = SphereLoopConfig::baseline_ptq_108();
+            ptq_cfg.beads = beads;
+            let (_, ptq) = run_sphere_loop_108(init.clone(), &x, &y, ptq_cfg);
+
+            let mut sph_cfg = SphereLoopConfig::sovereign_108();
+            sph_cfg.beads = beads;
+            let (trained, sph) = run_sphere_loop_108(init, &x, &y, sph_cfg);
+
+            let mut written_path: Option<String> = None;
+            if let Some(out_path) = out {
+                let mut st = SafeTensorsBuilder::new();
+                st.add_packed_tile(&sph.w1_tile, true);
+                st.add_packed_tile(&sph.w2_tile, true);
+                st.add_i32("sphere.b1", &[trained.hidden_dim], &trained.b1);
+                st.add_i32("sphere.b2", &[trained.out_dim], &trained.b2);
+                let bytes = st.finish();
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("{}: {e}", out_path.display()))?;
+                written_path = Some(out_path.display().to_string());
+            }
+
+            let packed_bytes = sph.w1_tile.packed_bytes() + sph.w2_tile.packed_bytes();
+            let fp32_bytes = sph.w1_tile.fp32_bytes() + sph.w2_tile.fp32_bytes();
+            let value = serde_json::json!({
+                "op": "sphere_loop",
+                "beads": beads,
+                "fp_ops": 0,
+                "shape": [in_dim, hidden_dim, out_dim],
+                "baseline_ptq": {
+                    "initial_mse_q16": ptq.initial_train_mse_q16,
+                    "final_train_mse_q16": ptq.final_train_mse_q16,
+                    "ternary_eval_mse_q16": ptq.ternary_eval_mse_q16,
+                },
+                "sovereign_sphere": {
+                    "initial_mse_q16": sph.initial_train_mse_q16,
+                    "final_train_mse_q16": sph.final_train_mse_q16,
+                    "best_train_mse_q16": sph.best_train_mse_q16,
+                    "ternary_eval_mse_q16": sph.ternary_eval_mse_q16,
+                    "skip_steps": sph.skip_steps,
+                    "cordis_rollbacks": sph.cordis_rollbacks,
+                    "usp_4way_parity": sph.usp_4way_parity,
+                    "usp_witness": format!("0x{:08x}", sph.usp_witness_u32),
+                    "packed_bytes": packed_bytes,
+                    "fp32_bytes": fp32_bytes,
+                    "safetensors_bytes": sph.safetensors_bytes,
+                    "safetensors_tensors": sph.safetensors_tensors,
+                    "magic_8bq": std::str::from_utf8(&sph.header_8bq[0..4]).unwrap_or("8BQ0"),
+                },
+                "written_path": written_path,
+            });
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                let s = &value["sovereign_sphere"];
+                let b = &value["baseline_ptq"];
+                println!(
+                    "sphere-loop ({beads} beads, FP_OPS=0, shape {in_dim}->{hidden_dim}->{out_dim})"
+                );
+                println!(
+                    "  baseline PTQ ternary MSE (Q16): {}  (init {} -> train {})",
+                    b["ternary_eval_mse_q16"], b["initial_mse_q16"], b["final_train_mse_q16"]
+                );
+                println!(
+                    "  sovereign Sphere STE+Hadamard MSE (Q16): {}  (init {} -> best {}, rollbacks={}, skips={})",
+                    s["ternary_eval_mse_q16"],
+                    s["initial_mse_q16"],
+                    s["best_train_mse_q16"],
+                    s["cordis_rollbacks"],
+                    s["skip_steps"]
+                );
+                println!(
+                    "  packed dual-bitplane: {} B vs {} B FP32 | safetensors={} B ({} tensors) | 8BQ0 | USP 4-way parity={} ({})",
+                    packed_bytes,
+                    fp32_bytes,
+                    s["safetensors_bytes"],
+                    s["safetensors_tensors"],
+                    s["usp_4way_parity"],
+                    s["usp_witness"].as_str().unwrap_or("?")
+                );
+                if let Some(p) = written_path {
+                    println!("  wrote safetensors: {p}");
+                }
+                if cli.eli5 {
+                    println!(
+                        "\nELI5: Instead of training in floats and snapping to {{-1,0,+1}} later, every step trains directly on the sphere with integer Hadamard + ternary switches and rolls back spikes automatically."
+                    );
+                }
+            }
+            return Ok(());
+        }
         Command::Load { path } => {
             let bytes = match path {
                 Some(p) => std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?,

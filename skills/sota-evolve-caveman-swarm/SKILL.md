@@ -12,7 +12,7 @@ Run repeatable, parallel **SOTA evolution sprints** across `8b-is/phx`, `8b-is/o
 **Core invariants (fail-closed — zero exceptions):**
 - `FP_OPS = 0` (`#![deny(clippy::float_arithmetic)]`) and `#![forbid(unsafe_code)]` on all bare-metal `#![no_std]` crates.
 - Zero leaked secrets/tokens (`tl-`, `sk-`, `hf_`, `ghp_`, `AKIA`, private keys) and zero untrusted cross-identity canary UUIDs (`n11-mcp-xid`, `OBLITERATUS`).
-- Zero purple hex codes (`#800080`, `#9b59b6`, `#a855f7`, `#7c3aed`) in authored docs/SVGs/UIs.
+- Zero purple/violet hex codes in authored docs/SVGs/UIs (use dark slate, cyan `#4ecdc4`, emerald `#2ecc71`, warm amber `#f39c12`).
 - Zero C/C++/Python files inside `8b-is/phx` (`phx_zero_cpp_zero_python_ci_gate_passes`).
 - Canonical remote ordering: `codeberg` receives tags first on `omnispherepop`, followed by GitHub mirrors (`origin`, `peter`/`mirror`).
 

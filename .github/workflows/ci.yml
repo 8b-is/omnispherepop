@@ -87,7 +87,8 @@ jobs:
           cargo run -q -p ospop-cli -- sphere-loop --json | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["fp_ops"]==0 and d["sovereign_sphere"]["usp_4way_parity"], d'
           cargo run -q -p ospop-cli -- maxtext --json | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["fp_ops"]==0 and d["usp_4way_parity"], d'
           cargo run -q -p ospop-cli -- moe --json | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["fp_ops"]==0 and d["usp_4way_parity"], d'
-          echo "sphere/maxtext/moe zero-float smoke passed"
+          cargo run -q -p ospop-cli -- bonsai --json | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["fp_ops"]==0 and d["wasm_float_opcodes"]==0 and d["frame64_ok"], d'
+          echo "sphere/maxtext/moe/bonsai zero-float smoke passed"
 
   site:
     runs-on: ubuntu-latest

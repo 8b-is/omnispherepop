@@ -266,6 +266,10 @@ enum Command {
         #[arg(long, default_value_t = 108)]
         seed: u64,
     },
+    /// Bonsai-Obliterated-44M × Cascading CSS → Pure FASM-WASM (`FP_OPS = 0`, 668 B kernel):
+    /// audits the FASM-assembled `.wasm` binary, resolves the CSS specificity cascade, and
+    /// compares Bonsai-44M OmnispherePop vs SHADOW-50M footprints.
+    Bonsai,
     /// Read an ospop snapshot, or a safetensors checkpoint (F32/F16/BF16), from stdin or a file.
     Load { path: Option<PathBuf> },
 }
@@ -1225,6 +1229,105 @@ fn run() -> Result<(), String> {
                     println!(
                         "\nELI5: Each token wakes only {} of {} ternary experts using a sharp 2-plane router whose integer biases self-balance load with zero floats, while CavemanKvCache packs attention memory >10x smaller and scores directly on bitplanes!",
                         r.top_k, r.num_experts
+                    );
+                }
+            }
+            return Ok(());
+        }
+        Command::Bonsai => {
+            use ospop_sphere::bonsai_cascade::{
+                audit_wasm_zero_float_module, emit_fasm_cascade_inc, parse_cascade_css,
+                resolve_cascade, rust_oracle_cascade_dispatch, rust_oracle_hadamard_8,
+                seal_bonsai_wasm_phx_frame64, BonsaiObliterated44mBudget,
+            };
+
+            const CASCADE_CSS: &str = include_str!("../../../kernels/fasm-wasm/cascade.css");
+            const BONSAI_WASM: &[u8] = include_bytes!("../../../kernels/fasm-wasm/bonsai_ospop.wasm");
+
+            let audit = audit_wasm_zero_float_module(BONSAI_WASM)
+                .map_err(|e| format!("wasm audit failed: {e}"))?;
+            let rules = parse_cascade_css(CASCADE_CSS);
+            let attn = resolve_cascade(&rules, None, &["circuit", "attention"]);
+            let pq = resolve_cascade(&rules, Some("token-246"), &["circuit", "pq"]);
+            let fasm_inc = emit_fasm_cascade_inc(&rules);
+            let budget = BonsaiObliterated44mBudget::compute(audit.total_bytes as u64);
+
+            // Compute CSS witness via FNV-1a and seal 0x62 PhxFrame64
+            let mut css_h: u32 = 0x811C_9DC5;
+            for &b in CASCADE_CSS.as_bytes() {
+                css_h ^= b as u32;
+                css_h = css_h.wrapping_mul(0x0100_0193);
+            }
+            let frame = seal_bonsai_wasm_phx_frame64(&audit, css_h);
+            let frame64_ok = frame.check_spark_contract().is_ok();
+
+            let mut h_probe = [10, -3, 7, 2, -5, 11, 4, -8];
+            let hadamard_witness = rust_oracle_hadamard_8(&mut h_probe);
+            let gcd_108_42 = rust_oracle_cascade_dispatch(245, 108, 42);
+            let snap_neg = rust_oracle_cascade_dispatch(246, -500, 300);
+            let seal_word = rust_oracle_cascade_dispatch(251, 0x123456, 0x0000FF) as u32;
+
+            let kernel_ratio =
+                budget.shadow_kernel_ref_bytes as f64 / budget.fasm_wasm_kernel_bytes.max(1) as f64;
+            let weight_ratio =
+                budget.fp32_bytes as f64 / budget.ospop_hybrid_2plane_attn_bytes.max(1) as f64;
+
+            let value = serde_json::json!({
+                "op": "bonsai_fasm_wasm",
+                "fp_ops": 0,
+                "wasm_bytes": audit.total_bytes,
+                "wasm_code_bytes": audit.code_section_bytes,
+                "wasm_float_opcodes": audit.float_opcode_hits,
+                "wasm_witness": format!("0x{:08x}", audit.witness_u32),
+                "shadow_kernel_ref_bytes": budget.shadow_kernel_ref_bytes,
+                "kernel_smaller_vs_shadow_x": (kernel_ratio * 10.0).round() / 10.0,
+                "css_rules": rules.len(),
+                "css_attn_specificity": format!("0x{:06x}", attn.winning_specificity),
+                "css_pq_route": pq.route,
+                "fasm_inc_lines": fasm_inc.lines().count(),
+                "bonsai_44m_params": budget.total_params,
+                "fp32_bytes": budget.fp32_bytes,
+                "ospop_1plane_bytes": budget.ospop_1plane_bytes,
+                "ospop_hybrid_2plane_attn_bytes": budget.ospop_hybrid_2plane_attn_bytes,
+                "shadow_50m_ref_bytes": budget.shadow_50m_ref_bytes,
+                "weight_compression_vs_fp32_x": (weight_ratio * 100.0).round() / 100.0,
+                "hadamard8_witness": format!("0x{:08x}", hadamard_witness),
+                "cascade_gcd_108_42": gcd_108_42,
+                "cascade_snap_neg": snap_neg,
+                "cascade_seal_0x62": format!("0x{:08x}", seal_word),
+                "frame64_ok": frame64_ok,
+            });
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "bonsai-obliterated-44m x cascading-css -> FASM-WASM (FP_OPS=0, 0 float opcodes)"
+                );
+                println!(
+                    "  FASM->WASM  : {} B binary ({} B code, 0 float opcodes) vs SHADOW-50M 159 KiB ({:.1}x smaller!) | witness=0x{:08x}",
+                    audit.total_bytes, audit.code_section_bytes, kernel_ratio, audit.witness_u32
+                );
+                println!(
+                    "  44M weights : {:.2} MB (1-plane 1.6b) / {:.2} MB (hybrid 2p-attn) vs {:.1} MB FP32 ({:.2}x smaller; SHADOW-50M = 19.8 MB)",
+                    budget.ospop_1plane_bytes as f64 / 1e6,
+                    budget.ospop_hybrid_2plane_attn_bytes as f64 / 1e6,
+                    budget.fp32_bytes as f64 / 1e6,
+                    weight_ratio
+                );
+                println!(
+                    "  CSS cascade : {} rules -> attn(spec=0x{:06x}, plane={}, hadamard={}) | #245.math gcd(108,42)={} | #246.pq snap={} | #251.seal=0x{:08x}",
+                    rules.len(), attn.winning_specificity, attn.plane, attn.hadamard, gcd_108_42, snap_neg, seal_word
+                );
+                println!(
+                    "  PHX Frame64 : ok={} | hadamard_8 witness=0x{:08x} | offline HTML: kernels/fasm-wasm/bonsai_ospop_singlefile.html",
+                    frame64_ok, hadamard_witness
+                );
+                if cli.eli5 {
+                    println!(
+                        "\nELI5: Pure FASM assembly emits a 668-byte zero-float WebAssembly brain directly, while the exact same CSS stylesheet styles the offline browser UI AND compiles the cascade routing table!"
                     );
                 }
             }

@@ -115,7 +115,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
 name = "cordis-core"
-version = "1.13.0"
+version = "1.14.0"
 
 [[package]]
 name = "cpufeatures"
@@ -194,14 +194,14 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ospop-academy"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "ospop-core",
 ]
 
 [[package]]
 name = "ospop-cli"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "clap",
  "ospop-core",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-core"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "serde_json",
  "sha2",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-mcp"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "ospop-runtime",
  "serde",
@@ -230,11 +230,11 @@ dependencies = [
 
 [[package]]
 name = "ospop-ports"
-version = "1.13.0"
+version = "1.14.0"
 
 [[package]]
 name = "ospop-runtime"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "ospop-academy",
  "ospop-core",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "ospop-sphere"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "cordis-core",
  "ospop-ports",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "phx-usp"
-version = "1.13.0"
+version = "1.14.0"
 
 [[package]]
 name = "proc-macro2"
@@ -384,14 +384,14 @@ dependencies = [
 
 [[package]]
 name = "wst-core"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "phx-usp",
 ]
 
 [[package]]
 name = "wst-hug"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "cordis-core",
  "ospop-academy",

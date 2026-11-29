@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+pub mod bonsai_cascade;
 pub mod maxtext_bridge;
 pub mod safetensors_wire;
 pub mod sphere_autograd;

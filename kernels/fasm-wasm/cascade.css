@@ -1,0 +1,67 @@
+/* Bonsai-OmnispherePop Cascading CSS Foundation (Zero-Purple, Dual-Use):
+   1) Styles the offline single-file HTML shell (slate / cyan / emerald / amber).
+   2) Compiles via CSS specificity ((id << 16) | (class << 8) | tag) into FASM->WASM
+      cascade dispatch constants (cascade_rules.inc) — ONE source of truth! */
+
+:root {
+  --bg: #0b1116;
+  --panel: #111b22;
+  --border: #1e3240;
+  --fg: #e6f4f1;
+  --muted: #8aa3ad;
+  --cyan: #4ecdc4;
+  --emerald: #2ecc71;
+  --amber: #f39c12;
+  --crimson: #e74c3c;
+}
+
+/* Base circuit cascade rules (tag=0, class=1 => specificity 0x000100) */
+.circuit {
+  --route: 0;
+  --plane: 1;
+  --group-size: 128;
+  --pq-p: 3;
+  --pq-q: 4;
+  --shift-m: 0;
+  --hadamard: 0;
+  --seal: 98;
+}
+
+/* Higher specificity attention override (class=2 => specificity 0x000200) */
+.circuit.attention {
+  --plane: 2;
+  --group-size: 64;
+  --hadamard: 1;
+}
+
+/* Token-triggered specialized FASM circuits (id=1, class=1 => specificity 0x010100) */
+#token-245.math {
+  --route: 245;
+  --plane: 1;
+  --pq-p: 1;
+  --pq-q: 1;
+  --hadamard: 0;
+}
+
+#token-246.pq {
+  --route: 246;
+  --plane: 2;
+  --pq-p: 7;
+  --pq-q: 10;
+  --hadamard: 1;
+}
+
+#token-247.sort {
+  --route: 247;
+  --plane: 1;
+  --pq-p: 1;
+  --pq-q: 1;
+  --hadamard: 0;
+}
+
+#token-251.seal {
+  --route: 251;
+  --plane: 2;
+  --seal: 98;
+  --hadamard: 1;
+}

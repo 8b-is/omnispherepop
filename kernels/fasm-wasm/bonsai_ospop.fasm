@@ -1,0 +1,514 @@
+; ============================================================================
+; Bonsai-OmnispherePop Pure FASM -> WebAssembly 1.0 Kernel (`FP_OPS = 0`)
+; ============================================================================
+; Assemble directly to browser/Node executable `.wasm` with:
+;   fasm bonsai_ospop.fasm bonsai_ospop.wasm
+;
+; Zero C, zero LLVM, zero Rust WASM glue, ZERO floating-point opcodes!
+; Exports:
+;   memory            : linear memory (2 pages = 128 KiB)
+;   ternary_dot_pq    : (pos_ptr, neg_ptr, x_ptr, len, p_num, q_den, shift_m) -> i32
+;   hadamard_8        : (buf_ptr) -> i32 (in-place 8-pt integer WHT + FNV-1a witness)
+;   phx_fnv1a         : (ptr, len) -> i32 (canonical 32-bit FNV-1a witness)
+;   cascade_dispatch  : (token_id, a, b) -> i32 (CSS-cascade circuit router)
+; ============================================================================
+
+format binary as 'wasm'
+include 'wasm_macros.inc'
+include 'cascade_rules.inc'
+
+wasm_header
+
+; --- Section 1: Type Section ---
+db 1 ; section id = Type
+uleb128_2b (type_sec_end - type_sec_start)
+type_sec_start:
+    uleb128 4 ; 4 function signatures
+
+    ; type 0: (i32, i32, i32, i32, i32, i32, i32) -> (i32)  [ternary_dot_pq]
+    db WASM_FUNC
+    uleb128 7
+    db WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 1: (i32) -> (i32)  [hadamard_8]
+    db WASM_FUNC
+    uleb128 1
+    db WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 2: (i32, i32) -> (i32)  [phx_fnv1a]
+    db WASM_FUNC
+    uleb128 2
+    db WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 3: (i32, i32, i32) -> (i32)  [cascade_dispatch]
+    db WASM_FUNC
+    uleb128 3
+    db WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+type_sec_end:
+
+; --- Section 3: Function Section ---
+db 3 ; section id = Function
+uleb128_2b (func_sec_end - func_sec_start)
+func_sec_start:
+    uleb128 4 ; 4 functions
+    uleb128 0 ; func 0: ternary_dot_pq
+    uleb128 1 ; func 1: hadamard_8
+    uleb128 2 ; func 2: phx_fnv1a
+    uleb128 3 ; func 3: cascade_dispatch
+func_sec_end:
+
+; --- Section 5: Memory Section ---
+db 5 ; section id = Memory
+uleb128_2b (mem_sec_end - mem_sec_start)
+mem_sec_start:
+    uleb128 1 ; 1 memory
+    db 0x00   ; limits: min only
+    uleb128 2 ; 2 pages (128 KiB)
+mem_sec_end:
+
+; --- Section 7: Export Section ---
+db 7 ; section id = Export
+uleb128_2b (exp_sec_end - exp_sec_start)
+exp_sec_start:
+    uleb128 5 ; 5 exports
+
+    wasm_str 'memory'
+    db 0x02 ; export kind = memory
+    uleb128 0
+
+    wasm_str 'ternary_dot_pq'
+    db 0x00 ; export kind = func
+    uleb128 0
+
+    wasm_str 'hadamard_8'
+    db 0x00
+    uleb128 1
+
+    wasm_str 'phx_fnv1a'
+    db 0x00
+    uleb128 2
+
+    wasm_str 'cascade_dispatch'
+    db 0x00
+    uleb128 3
+exp_sec_end:
+
+; --- Section 10: Code Section ---
+db 10 ; section id = Code
+uleb128_2b (code_sec_end - code_sec_start)
+code_sec_start:
+    uleb128 4 ; 4 function bodies
+
+    ; ========================================================================
+    ; Func 0: ternary_dot_pq(pos_ptr=0, neg_ptr=1, x_ptr=2, len=3, p=4, q=5, shift_m=6) -> i32
+    ; Locals: 7=i (i32), 8=word_off (i32), 9=bit_mask (i32), 10=xv (i32), 11=acc (i64)
+    ; ========================================================================
+    uleb128_2b (f0_end - f0_start)
+    f0_start:
+        uleb128 2            ; 2 local declarations
+        uleb128 4
+        db WASM_I32          ; locals 7, 8, 9, 10
+        uleb128 1
+        db WASM_I64          ; local 11 (acc_i64)
+
+        i32_const 0
+        local_set 7          ; i = 0
+        i64_const 0
+        local_set 11         ; acc = 0
+
+        op_block_void
+            op_loop_void
+                ; if i >= len -> break
+                local_get 7
+                local_get 3
+                i32_ge_u
+                op_br_if 1
+
+                ; word_off = (i >> 5) << 2
+                local_get 7
+                i32_const 5
+                i32_shr_u
+                i32_const 2
+                i32_shl
+                local_set 8
+
+                ; bit_mask = 1 << (i & 31)
+                i32_const 1
+                local_get 7
+                i32_const 31
+                i32_and
+                i32_shl
+                local_set 9
+
+                ; xv = x_ptr[i] (i32 at x_ptr + (i << 2))
+                local_get 2
+                local_get 7
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                local_set 10
+
+                ; if (pos_words[word_off] & bit_mask) != 0 -> acc += xv
+                local_get 0
+                local_get 8
+                i32_add
+                i32_load 2, 0
+                local_get 9
+                i32_and
+                op_if_void
+                    local_get 11
+                    local_get 10
+                    i64_extend_i32_s
+                    i64_add
+                    local_set 11
+                op_else
+                    ; else if (neg_words[word_off] & bit_mask) != 0 -> acc -= xv
+                    local_get 1
+                    local_get 8
+                    i32_add
+                    i32_load 2, 0
+                    local_get 9
+                    i32_and
+                    op_if_void
+                        local_get 11
+                        local_get 10
+                        i64_extend_i32_s
+                        i64_sub
+                        local_set 11
+                    op_end
+                op_end
+
+                ; i += 1; continue
+                local_get 7
+                i32_const 1
+                i32_add
+                local_set 7
+                op_br 0
+            op_end
+        op_end
+
+        ; Exact rational p/q * 2^shift_m in i64:
+        ; if q_den == 0 -> q_den = 1
+        local_get 5
+        i32_eqz
+        op_if_void
+            i32_const 1
+            local_set 5
+        op_end
+
+        ; acc = (acc * p_num) / q_den
+        local_get 11
+        local_get 4
+        i64_extend_i32_s
+        i64_mul
+        local_get 5
+        i64_extend_i32_s
+        i64_div_s
+        local_set 11
+
+        ; if shift_m >= 0 -> acc <<= shift_m else acc >>= (-shift_m)
+        local_get 6
+        i32_const 0
+        i32_ge_s
+        op_if_void
+            local_get 11
+            local_get 6
+            i64_extend_i32_s
+            i64_shl
+            local_set 11
+        op_else
+            local_get 11
+            i32_const 0
+            local_get 6
+            i32_sub
+            i64_extend_i32_s
+            i64_shr_s
+            local_set 11
+        op_end
+
+        local_get 11
+        i32_wrap_i64
+        op_end
+    f0_end:
+
+    ; ========================================================================
+    ; Func 1: hadamard_8(buf_ptr=0) -> i32
+    ; In-place 8-point integer Walsh-Hadamard butterfly (strides 1, 2, 4),
+    ; returns phx_fnv1a(buf_ptr, 32) witness!
+    ; Locals: 1=stride, 2=i, 3=j, 4=addr_a, 5=addr_b, 6=va, 7=vb
+    ; ========================================================================
+    uleb128_2b (f1_end - f1_start)
+    f1_start:
+        uleb128 1
+        uleb128 7
+        db WASM_I32 ; locals 1..=7
+
+        i32_const 1
+        local_set 1 ; stride = 1
+
+        op_block_void
+            op_loop_void
+                local_get 1
+                i32_const 8
+                i32_ge_u
+                op_br_if 1
+
+                i32_const 0
+                local_set 2 ; i = 0
+                op_block_void
+                    op_loop_void
+                        local_get 2
+                        i32_const 8
+                        i32_ge_u
+                        op_br_if 1
+
+                        i32_const 0
+                        local_set 3 ; j = 0
+                        op_block_void
+                            op_loop_void
+                                local_get 3
+                                local_get 1
+                                i32_ge_u
+                                op_br_if 1
+
+                                ; addr_a = buf_ptr + ((i + j) << 2)
+                                local_get 0
+                                local_get 2
+                                local_get 3
+                                i32_add
+                                i32_const 2
+                                i32_shl
+                                i32_add
+                                local_tee 4
+                                i32_load 2, 0
+                                local_set 6 ; va
+
+                                ; addr_b = addr_a + (stride << 2)
+                                local_get 4
+                                local_get 1
+                                i32_const 2
+                                i32_shl
+                                i32_add
+                                local_tee 5
+                                i32_load 2, 0
+                                local_set 7 ; vb
+
+                                ; mem[addr_a] = va + vb
+                                local_get 4
+                                local_get 6
+                                local_get 7
+                                i32_add
+                                i32_store 2, 0
+
+                                ; mem[addr_b] = va - vb
+                                local_get 5
+                                local_get 6
+                                local_get 7
+                                i32_sub
+                                i32_store 2, 0
+
+                                ; j += 1
+                                local_get 3
+                                i32_const 1
+                                i32_add
+                                local_set 3
+                                op_br 0
+                            op_end
+                        op_end
+
+                        ; i += stride << 1
+                        local_get 2
+                        local_get 1
+                        i32_const 1
+                        i32_shl
+                        i32_add
+                        local_set 2
+                        op_br 0
+                    op_end
+                op_end
+
+                ; stride <<= 1
+                local_get 1
+                i32_const 1
+                i32_shl
+                local_set 1
+                op_br 0
+            op_end
+        op_end
+
+        ; Return canonical FNV-1a witness over the 32 bytes of transformed buffer
+        local_get 0
+        i32_const 32
+        op_call 2
+        op_end
+    f1_end:
+
+    ; ========================================================================
+    ; Func 2: phx_fnv1a(ptr=0, len=1) -> i32
+    ; Canonical 32-bit FNV-1a (offset=0x811c9dc5, prime=0x01000193)
+    ; Locals: 2=h, 3=i
+    ; ========================================================================
+    uleb128_2b (f2_end - f2_start)
+    f2_start:
+        uleb128 1
+        uleb128 2
+        db WASM_I32 ; locals 2=h, 3=i
+
+        i32_const -2128831035 ; 0x811C9DC5 signed i32
+        local_set 2
+        i32_const 0
+        local_set 3
+
+        op_block_void
+            op_loop_void
+                local_get 3
+                local_get 1
+                i32_ge_u
+                op_br_if 1
+
+                ; h = (h ^ mem[ptr + i]) * 0x01000193
+                local_get 2
+                local_get 0
+                local_get 3
+                i32_add
+                i32_load8_u 0, 0
+                i32_xor
+                i32_const 16777619 ; 0x01000193
+                i32_mul
+                local_set 2
+
+                local_get 3
+                i32_const 1
+                i32_add
+                local_set 3
+                op_br 0
+            op_end
+        op_end
+
+        local_get 2
+        op_end
+    f2_end:
+
+    ; ========================================================================
+    ; Func 3: cascade_dispatch(token_id=0, a=1, b=2) -> i32
+    ; CSS-specificity compiled FASM circuit cascade (SHADOW-50M + PHX style!)
+    ; Locals: 3=tmp
+    ; ========================================================================
+    uleb128_2b (f3_end - f3_start)
+    f3_start:
+        uleb128 1
+        uleb128 1
+        db WASM_I32 ; local 3 = tmp
+
+        ; Route 245 (#token-245.math / PHX Om): Exact integer Euclidean GCD(a, b)
+        local_get 0
+        i32_const ROUTE_MATH_GCD
+        i32_eq
+        op_if_void
+            op_block_void
+                op_loop_void
+                    local_get 2
+                    i32_eqz
+                    op_br_if 1
+                    ; tmp = a % b; a = b; b = tmp
+                    local_get 1
+                    local_get 2
+                    i32_rem_u
+                    local_set 3
+                    local_get 2
+                    local_set 1
+                    local_get 3
+                    local_set 2
+                    op_br 0
+                op_end
+            op_end
+            local_get 1
+            op_return
+        op_end
+
+        ; Route 246 (#token-246.pq / PHX Ma): Exact Kleene ternary snap {-1, 0, +1}
+        ; a = signed weight, b = positive threshold
+        local_get 0
+        i32_const ROUTE_PQ_SNAP
+        i32_eq
+        op_if_void
+            ; if a > b -> return 1
+            local_get 1
+            local_get 2
+            i32_gt_s
+            op_if_void
+                i32_const 1
+                op_return
+            op_end
+            ; if a < -b -> return -1
+            local_get 1
+            i32_const 0
+            local_get 2
+            i32_sub
+            i32_lt_s
+            op_if_void
+                i32_const -1
+                op_return
+            op_end
+            i32_const 0
+            op_return
+        op_end
+
+        ; Route 247 (#token-247.sort / PHX Ni): 2-element compare-swap pack (max<<16 | min)
+        local_get 0
+        i32_const ROUTE_SORT_PAIR
+        i32_eq
+        op_if_void
+            local_get 1
+            local_get 2
+            i32_gt_s
+            op_if_void
+                ; swap a, b
+                local_get 1
+                local_set 3
+                local_get 2
+                local_set 1
+                local_get 3
+                local_set 2
+            op_end
+            local_get 2
+            i32_const 16
+            i32_shl
+            local_get 1
+            i32_const 65535
+            i32_and
+            i32_or
+            op_return
+        op_end
+
+        ; Route 251 (#token-251.seal / PHX UnboundPoo): 0x62 Constitutional Gate Seal
+        local_get 0
+        i32_const ROUTE_PHX_SEAL
+        i32_eq
+        op_if_void
+            i32_const (PHX_SEAL_BYTE shl 24)
+            local_get 1
+            local_get 2
+            i32_xor
+            i32_const 0x00FFFFFF
+            i32_and
+            i32_or
+            op_return
+        op_end
+
+        ; Default fast-path (.circuit): balanced ternary step (a + b)
+        local_get 1
+        local_get 2
+        i32_add
+        op_end
+    f3_end:
+code_sec_end:

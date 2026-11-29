@@ -243,6 +243,29 @@ enum Command {
         #[arg(long, default_value_t = 108)]
         seed: u64,
     },
+    /// Ultra-`p/q`-MoE + `CavemanKvCache` (`FP_OPS = 0`): DeepSeek-V3/Mixtral sparse MoE
+    /// (2-plane router + 1-plane SwiGLU experts + aux-loss-free integer bias balancing) +
+    /// 1.58-bit Walsh-Hadamard dual-bitplane KV-cache compactor (>10x vs FP32).
+    Moe {
+        /// Total number of SwiGLU experts (default: 8).
+        #[arg(long, default_value_t = 8)]
+        experts: usize,
+        /// Active experts routed per token (default: 2).
+        #[arg(long, default_value_t = 2)]
+        top_k: usize,
+        /// Model hidden dimension (power of 2 enables orthogonal Hadamard).
+        #[arg(long, default_value_t = 128)]
+        d_model: usize,
+        /// SwiGLU intermediate MLP width per expert.
+        #[arg(long, default_value_t = 256)]
+        mlp_dim: usize,
+        /// Causal sequence length to execute.
+        #[arg(long, default_value_t = 16)]
+        seq_len: usize,
+        /// Deterministic seed.
+        #[arg(long, default_value_t = 108)]
+        seed: u64,
+    },
     /// Read an ospop snapshot, or a safetensors checkpoint (F32/F16/BF16), from stdin or a file.
     Load { path: Option<PathBuf> },
 }
@@ -1114,6 +1137,94 @@ fn run() -> Result<(), String> {
                 if cli.eli5 {
                     println!(
                         "\nELI5: An entire MaxText Transformer decoder layer (GQA attention, RoPE rotation, RMSNorm, SwiGLU) ran with zero floating-point math using exact p/q fractions and 2-plane ternary switches."
+                    );
+                }
+            }
+            return Ok(());
+        }
+        Command::Moe {
+            experts,
+            top_k,
+            d_model,
+            mlp_dim,
+            seq_len,
+            seed,
+        } => {
+            use ospop_sphere::ultra_pq_moe::{run_ultra_pq_moe_pipeline, UltraPqMoeConfig};
+            let cfg = UltraPqMoeConfig::from_cli(experts, top_k, d_model, mlp_dim);
+            let r = run_ultra_pq_moe_pipeline(cfg, seq_len, seed);
+            let moe_comp_x = r.moe_fp32_bytes as f64 / r.moe_packed_bytes.max(1) as f64;
+            let kv_comp_x = r.kv_fp32_bytes as f64 / r.kv_packed_bytes.max(1) as f64;
+            let sparse_savings_pct = 100.0
+                * (1.0 - (r.active_expert_evals as f64 / r.dense_expert_evals.max(1) as f64));
+            let value = serde_json::json!({
+                "op": "ultra_pq_moe",
+                "fp_ops": 0,
+                "experts": r.num_experts,
+                "top_k": r.top_k,
+                "d_model": r.d_model,
+                "mlp_dim": r.mlp_dim,
+                "seq_len": r.seq_len,
+                "moe_packed_bytes": r.moe_packed_bytes,
+                "moe_fp32_bytes": r.moe_fp32_bytes,
+                "moe_compression_x": (moe_comp_x * 100.0).round() / 100.0,
+                "active_expert_evals": r.active_expert_evals,
+                "dense_expert_evals": r.dense_expert_evals,
+                "sparse_compute_saved_pct": (sparse_savings_pct * 10.0).round() / 10.0,
+                "imbalance_before": r.imbalance_before,
+                "imbalance_after": r.imbalance_after,
+                "expert_loads": r.expert_loads,
+                "kv_packed_bytes": r.kv_packed_bytes,
+                "kv_fp32_bytes": r.kv_fp32_bytes,
+                "kv_compression_x": (kv_comp_x * 100.0).round() / 100.0,
+                "kv_attn_mse_q16": r.kv_attn_mse_q16,
+                "seq_output_witness": format!("0x{:08x}", r.seq_output_witness_u32),
+                "safetensors_bytes": r.safetensors_bytes,
+                "safetensors_tensors": r.safetensors_tensors,
+                "magic_8bq": std::str::from_utf8(&r.header_8bq[0..4]).unwrap_or("8BQ0"),
+                "frame64_ok": r.frame64_ok,
+                "usp_4way_parity": r.usp_4way_parity,
+                "usp_witness": format!("0x{:08x}", r.usp_witness_u32),
+            });
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "ultra-p/q-moe (E={} top_k={}, d={}, mlp={}, seq={}, FP_OPS=0)",
+                    r.num_experts, r.top_k, r.d_model, r.mlp_dim, r.seq_len
+                );
+                println!(
+                    "  moe weights : {} B packed vs {} B FP32 ({:.2}x smaller; 2p router + 1p SwiGLU experts)",
+                    r.moe_packed_bytes, r.moe_fp32_bytes, moe_comp_x
+                );
+                println!(
+                    "  routing     : {}/{} active evals ({:.1}% sparse saved) | bias imbalance {} -> {} | loads={:?}",
+                    r.active_expert_evals,
+                    r.dense_expert_evals,
+                    sparse_savings_pct,
+                    r.imbalance_before,
+                    r.imbalance_after,
+                    r.expert_loads
+                );
+                println!(
+                    "  caveman kv  : {} B packed vs {} B FP32 ({:.2}x smaller!) | zero-dequant attn MSE={} (Q16)",
+                    r.kv_packed_bytes, r.kv_fp32_bytes, kv_comp_x, r.kv_attn_mse_q16
+                );
+                println!(
+                    "  wire/USP    : SafeTensors={} B ({} tensors) | 8BQ0 | Frame64={} | USP 4-way={} (0x{:08x})",
+                    r.safetensors_bytes,
+                    r.safetensors_tensors,
+                    r.frame64_ok,
+                    r.usp_4way_parity,
+                    r.usp_witness_u32
+                );
+                if cli.eli5 {
+                    println!(
+                        "\nELI5: Each token wakes only {} of {} ternary experts using a sharp 2-plane router whose integer biases self-balance load with zero floats, while CavemanKvCache packs attention memory >10x smaller and scores directly on bitplanes!",
+                        r.top_k, r.num_experts
                     );
                 }
             }

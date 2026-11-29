@@ -1,6 +1,6 @@
 [package]
 name = "ospop-mcp"
-description = "Omnispherepop 12-tool stdio MCP server (`ospop-mcp`) for AI agent weight programming, 1.58-bit PTQ, trit-diff, delta stacking, and Ablagent/DWMIP."
+description = "Omnispherepop 14-tool stdio MCP server (`ospop-mcp`) for AI agent weight programming, 1.58-bit PTQ, trit-diff, delta stacking, and Ablagent/DWMIP."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,8 +17,6 @@ name = "ospop-mcp"
 path = "src/main.rs"
 
 [dependencies]
-ospop-core.workspace = true
 ospop-runtime.workspace = true
-ospop-academy.workspace = true
 serde_json.workspace = true
 serde = { version = "1", features = ["derive"] }

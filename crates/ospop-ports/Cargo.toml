@@ -1,0 +1,6 @@
+[package]
+name = "ospop-ports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bare-metal #![no_std] #![forbid(unsafe_code)] FP_OPS=0 ports of top AllenAI (Dolma Bloom, datamap-rs, OLMo-core MoE/Liger/SkipStepAdamW, Longformer, rustberta-snli, LSTM) and NVIDIA (cutile/CuTe, nvFuser, Model-Optimizer, Apex, NCCL, Megatron-Core) algorithms for Omnispherepop + PHX"

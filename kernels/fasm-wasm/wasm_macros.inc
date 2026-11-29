@@ -124,12 +124,19 @@ macro i32_shl   { db 0x74 }
 macro i32_shr_s { db 0x75 }
 macro i32_shr_u { db 0x76 }
 
-; i64 integer ALU & conversions (for exact overflow-free p/q scaling)
+; i64 integer ALU & comparisons & conversions (for exact overflow-free p/q & isqrt)
+macro i64_eqz          { db 0x50 }
+macro i64_eq           { db 0x51 }
+macro i64_lt_u         { db 0x54 }
+macro i64_ge_u         { db 0x5A }
 macro i64_add          { db 0x7C }
 macro i64_sub          { db 0x7D }
 macro i64_mul          { db 0x7E }
 macro i64_div_s        { db 0x7F }
+macro i64_div_u        { db 0x80 }
 macro i64_shl          { db 0x86 }
 macro i64_shr_s        { db 0x87 }
+macro i64_shr_u        { db 0x88 }
 macro i32_wrap_i64     { db 0xA7 }
 macro i64_extend_i32_s { db 0xAC }
+macro i64_extend_i32_u { db 0xAD }

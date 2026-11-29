@@ -1,0 +1,1189 @@
+; ============================================================================
+; Bonsai-Obliterated Pure FASM -> WebAssembly 1.0 FULL AUTOREGRESSIVE ENGINE
+; ============================================================================
+; Zero C · Zero LLVM · Zero Rust WASM · ZERO float opcodes (`FP_OPS = 0`)!
+; Assembles directly with `fasm bonsai_transformer.fasm bonsai_transformer.wasm`
+;
+; Exports:
+;   memory                : linear memory (16 pages = 1 MiB for weights + KV + scratch)
+;   isqrt_i64             : (n: i64) -> i64 (exact integer Newton-Raphson sqrt)
+;   pq_rmsnorm_q16        : (x_ptr, scale_ptr, out_ptr, len) -> i32 (witness/rms)
+;   pq_swiglu_q16         : (gate_ptr, up_ptr, out_ptr, len) -> i32 (exact rational SiLU * up)
+;   ternary_gemv_2p_pq    : (pos0, neg0, pos1, neg1, x, y, rows, cols, p0, q0, s0, p1, q1, s1) -> i32
+;   kv_attend_and_cache   : (q_ptr, k_ptr, v_ptr, k_cache, v_cache, out_ptr, pos, dim) -> i32
+;   argmax_i32            : (logits_ptr, len) -> i32 (greedy next-token ID)
+;   cascade_dispatch      : (token_id, a, b) -> i32 (CSS-specificity compiled circuits)
+;   phx_fnv1a             : (ptr, len) -> i32 (0x62 canonical FNV-1a witness)
+; ============================================================================
+
+format binary as 'wasm'
+include 'wasm_macros.inc'
+include 'cascade_rules.inc'
+
+wasm_header
+
+; --- Section 1: Type Section ---
+db 1
+uleb128_2b (type_sec_end - type_sec_start)
+type_sec_start:
+    uleb128 7 ; 7 unique function signatures
+
+    ; type 0: (i64) -> (i64)  [isqrt_i64]
+    db WASM_FUNC
+    uleb128 1
+    db WASM_I64
+    uleb128 1
+    db WASM_I64
+
+    ; type 1: (i32, i32, i32, i32) -> (i32)  [pq_rmsnorm_q16, pq_swiglu_q16]
+    db WASM_FUNC
+    uleb128 4
+    db WASM_I32, WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 2: (14 x i32) -> (i32)  [ternary_gemv_2p_pq]
+    db WASM_FUNC
+    uleb128 14
+    db WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32
+    db WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 3: (8 x i32) -> (i32)  [kv_attend_and_cache]
+    db WASM_FUNC
+    uleb128 8
+    db WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 4: (i32, i32) -> (i32)  [argmax_i32, phx_fnv1a]
+    db WASM_FUNC
+    uleb128 2
+    db WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 5: (i32, i32, i32) -> (i32)  [cascade_dispatch]
+    db WASM_FUNC
+    uleb128 3
+    db WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I32
+
+    ; type 6: (i64, i32, i32, i32) -> (i64)  [internal apply_pq_i64]
+    db WASM_FUNC
+    uleb128 4
+    db WASM_I64, WASM_I32, WASM_I32, WASM_I32
+    uleb128 1
+    db WASM_I64
+type_sec_end:
+
+; --- Section 3: Function Section ---
+db 3
+uleb128_2b (func_sec_end - func_sec_start)
+func_sec_start:
+    uleb128 9 ; 9 functions (8 exported + 1 internal helper)
+    uleb128 0 ; func 0: isqrt_i64
+    uleb128 6 ; func 1: apply_pq_i64 (internal)
+    uleb128 1 ; func 2: pq_rmsnorm_q16
+    uleb128 1 ; func 3: pq_swiglu_q16
+    uleb128 2 ; func 4: ternary_gemv_2p_pq
+    uleb128 3 ; func 5: kv_attend_and_cache
+    uleb128 4 ; func 6: argmax_i32
+    uleb128 5 ; func 7: cascade_dispatch
+    uleb128 4 ; func 8: phx_fnv1a
+func_sec_end:
+
+; --- Section 5: Memory Section ---
+db 5
+uleb128_2b (mem_sec_end - mem_sec_start)
+mem_sec_start:
+    uleb128 1
+    db 0x00
+    uleb128 16 ; 16 pages = 1 MiB
+mem_sec_end:
+
+; --- Section 7: Export Section ---
+db 7
+uleb128_2b (exp_sec_end - exp_sec_start)
+exp_sec_start:
+    uleb128 9 ; memory + 8 functions
+
+    wasm_str 'memory'
+    db 0x02
+    uleb128 0
+
+    wasm_str 'isqrt_i64'
+    db 0x00
+    uleb128 0
+
+    wasm_str 'pq_rmsnorm_q16'
+    db 0x00
+    uleb128 2
+
+    wasm_str 'pq_swiglu_q16'
+    db 0x00
+    uleb128 3
+
+    wasm_str 'ternary_gemv_2p_pq'
+    db 0x00
+    uleb128 4
+
+    wasm_str 'kv_attend_and_cache'
+    db 0x00
+    uleb128 5
+
+    wasm_str 'argmax_i32'
+    db 0x00
+    uleb128 6
+
+    wasm_str 'cascade_dispatch'
+    db 0x00
+    uleb128 7
+
+    wasm_str 'phx_fnv1a'
+    db 0x00
+    uleb128 8
+exp_sec_end:
+
+; --- Section 10: Code Section ---
+db 10
+uleb128_2b (code_sec_end - code_sec_start)
+code_sec_start:
+    uleb128 9
+
+    ; ========================================================================
+    ; Func 0: isqrt_i64(n=0: i64) -> i64
+    ; Exact unsigned integer square root (binary restoring, 32 iterations, 0 floats)
+    ; Locals: 1=bit (i64), 2=res (i64)
+    ; ========================================================================
+    uleb128_2b (f0_end - f0_start)
+    f0_start:
+        uleb128 1
+        uleb128 2
+        db WASM_I64
+
+        ; if n < 2 -> return n
+        local_get 0
+        i64_const 2
+        i64_lt_u
+        op_if_void
+            local_get 0
+            op_return
+        op_end
+
+        ; bit = 1 << 62
+        i64_const 1
+        i64_const 62
+        i64_shl
+        local_set 1
+
+        ; while bit > n: bit >>= 2
+        op_block_void
+            op_loop_void
+                local_get 0
+                local_get 1
+                i64_ge_u
+                op_br_if 1
+                local_get 1
+                i64_const 2
+                i64_shr_u
+                local_set 1
+                op_br 0
+            op_end
+        op_end
+
+        i64_const 0
+        local_set 2 ; res = 0
+
+        ; while bit != 0
+        op_block_void
+            op_loop_void
+                local_get 1
+                i64_eqz
+                op_br_if 1
+
+                ; if n >= res + bit: n -= res + bit; res = (res >> 1) + bit else res >>= 1
+                local_get 0
+                local_get 2
+                local_get 1
+                i64_add
+                i64_ge_u
+                op_if_void
+                    local_get 0
+                    local_get 2
+                    local_get 1
+                    i64_add
+                    i64_sub
+                    local_set 0
+
+                    local_get 2
+                    i64_const 1
+                    i64_shr_u
+                    local_get 1
+                    i64_add
+                    local_set 2
+                op_else
+                    local_get 2
+                    i64_const 1
+                    i64_shr_u
+                    local_set 2
+                op_end
+
+                local_get 1
+                i64_const 2
+                i64_shr_u
+                local_set 1
+                op_br 0
+            op_end
+        op_end
+
+        local_get 2
+        op_end
+    f0_end:
+
+    ; ========================================================================
+    ; Func 1: apply_pq_i64(acc=0: i64, p=1: i32, q=2: i32, shift_m=3: i32) -> i64
+    ; Exact rational scaling: ((acc * p) / q) * 2^shift_m
+    ; ========================================================================
+    uleb128_2b (f1_end - f1_start)
+    f1_start:
+        uleb128 0
+
+        local_get 1
+        i32_eqz
+        op_if_void
+            i64_const 0
+            op_return
+        op_end
+
+        local_get 2
+        i32_eqz
+        op_if_void
+            i32_const 1
+            local_set 2
+        op_end
+
+        local_get 0
+        local_get 1
+        i64_extend_i32_s
+        i64_mul
+        local_get 2
+        i64_extend_i32_s
+        i64_div_s
+        local_set 0
+
+        local_get 3
+        i32_const 0
+        i32_ge_s
+        op_if_void
+            local_get 0
+            local_get 3
+            i64_extend_i32_s
+            i64_shl
+            op_return
+        op_else
+            local_get 0
+            i32_const 0
+            local_get 3
+            i32_sub
+            i64_extend_i32_s
+            i64_shr_s
+            op_return
+        op_end
+        i64_const 0
+        op_end
+    f1_end:
+
+    ; ========================================================================
+    ; Func 2: pq_rmsnorm_q16(x_ptr=0, scale_ptr=1, out_ptr=2, len=3) -> i32 (rms_q16)
+    ; Locals: 4=i (i32), 5=sum_sq (i64), 6=v (i64), 7=rms_q16 (i64)
+    ; ========================================================================
+    uleb128_2b (f2_end - f2_start)
+    f2_start:
+        uleb128 2
+        uleb128 1
+        db WASM_I32 ; local 4 = i
+        uleb128 3
+        db WASM_I64 ; locals 5=sum_sq, 6=v, 7=rms_q16
+
+        i32_const 0
+        local_set 4
+        i64_const 0
+        local_set 5
+
+        ; Pass 1: sum_sq += (x[i] * x[i]) >> 16 (keeps Q16 energy safe inside i64!)
+        op_block_void
+            op_loop_void
+                local_get 4
+                local_get 3
+                i32_ge_u
+                op_br_if 1
+
+                local_get 0
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                local_tee 6
+                local_get 6
+                i64_mul
+                i64_const 16
+                i64_shr_u
+                local_get 5
+                i64_add
+                local_set 5
+
+                local_get 4
+                i32_const 1
+                i32_add
+                local_set 4
+                op_br 0
+            op_end
+        op_end
+
+        ; rms_q16 = isqrt(((sum_sq / len) << 16) + 65536), clamped >= 1
+        local_get 3
+        i32_eqz
+        op_if_void
+            i32_const 1
+            local_set 3
+        op_end
+
+        local_get 5
+        local_get 3
+        i64_extend_i32_u
+        i64_div_u
+        i64_const 16
+        i64_shl
+        i64_const 65536
+        i64_add
+        op_call 0
+        local_tee 7
+        i64_eqz
+        op_if_void
+            i64_const 1
+            local_set 7
+        op_end
+
+        ; Pass 2: out[i] = (((x[i] << 16) / rms_q16) * scale[i]) >> 16
+        i32_const 0
+        local_set 4
+        op_block_void
+            op_loop_void
+                local_get 4
+                local_get 3
+                i32_ge_u
+                op_br_if 1
+
+                ; dst addr = out_ptr + (i << 2)
+                local_get 2
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+
+                ; norm = (x[i] << 16) / rms_q16
+                local_get 0
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                i64_const 16
+                i64_shl
+                local_get 7
+                i64_div_s
+
+                ; * scale[i] >> 16
+                local_get 1
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                i64_mul
+                i64_const 16
+                i64_shr_s
+                i32_wrap_i64
+                i32_store 2, 0
+
+                local_get 4
+                i32_const 1
+                i32_add
+                local_set 4
+                op_br 0
+            op_end
+        op_end
+
+        local_get 7
+        i32_wrap_i64
+        op_end
+    f2_end:
+
+    ; ========================================================================
+    ; Func 3: pq_swiglu_q16(gate_ptr=0, up_ptr=1, out_ptr=2, len=3) -> i32 (checksum)
+    ; Exact integer rational SiLU(g) * u:
+    ;   sig_q16 = 32768 + (g * 32768) / (131072 + |g|)
+    ;   silu_q16 = (g * sig_q16) >> 16
+    ;   out = (silu_q16 * up) >> 16
+    ; Locals: 4=i (i32), 5=g (i64), 6=abs_g (i64), 7=sig (i64)
+    ; ========================================================================
+    uleb128_2b (f3_end - f3_start)
+    f3_start:
+        uleb128 2
+        uleb128 1
+        db WASM_I32 ; local 4 = i
+        uleb128 3
+        db WASM_I64 ; locals 5=g, 6=abs_g, 7=sig
+
+        i32_const 0
+        local_set 4
+
+        op_block_void
+            op_loop_void
+                local_get 4
+                local_get 3
+                i32_ge_u
+                op_br_if 1
+
+                ; g = gate[i] as i64
+                local_get 0
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                local_tee 5
+
+                ; abs_g = g < 0 ? -g : g
+                i64_const 0
+                local_get 5
+                i64_sub
+                local_set 6 ; -g
+                local_get 5
+                i64_const 63
+                i64_shr_s
+                i32_wrap_i64
+                i32_eqz
+                op_if_void
+                    local_get 5
+                    local_set 6
+                op_end
+
+                ; sig = 32768 + (g * 32768) / (131072 + abs_g)
+                i64_const 32768
+                local_get 5
+                i64_const 32768
+                i64_mul
+                i64_const 131072
+                local_get 6
+                i64_add
+                i64_div_s
+                i64_add
+                local_set 7
+
+                ; out[i] = (((g * sig) >> 16) * up[i]) >> 16
+                local_get 2
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+
+                local_get 5
+                local_get 7
+                i64_mul
+                i64_const 16
+                i64_shr_s
+
+                local_get 1
+                local_get 4
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                i64_mul
+                i64_const 16
+                i64_shr_s
+                i32_wrap_i64
+                i32_store 2, 0
+
+                local_get 4
+                i32_const 1
+                i32_add
+                local_set 4
+                op_br 0
+            op_end
+        op_end
+
+        ; return FNV-1a witness over out_ptr[0..len*4]
+        local_get 2
+        local_get 3
+        i32_const 2
+        i32_shl
+        op_call 8
+        op_end
+    f3_end:
+
+    ; ========================================================================
+    ; Func 4: ternary_gemv_2p_pq(
+    ;   pos0=0, neg0=1, pos1=2, neg1=3, x=4, y=5, rows=6, cols=7,
+    ;   p0=8, q0=9, s0=10, p1=11, q1=12, s1=13) -> i32 (witness)
+    ; Progressive 1-plane (p1==0) or 2-plane (p1!=0) zero-dequant GEMV!
+    ; Locals: 14=r, 15=c, 16=flat, 17=woff, 18=mask, 19=xv (i32), 20=d0 (i64), 21=d1 (i64)
+    ; ========================================================================
+    uleb128_2b (f4_end - f4_start)
+    f4_start:
+        uleb128 2
+        uleb128 6
+        db WASM_I32 ; locals 14..=19
+        uleb128 2
+        db WASM_I64 ; locals 20=d0, 21=d1
+
+        i32_const 0
+        local_set 14 ; r = 0
+
+        op_block_void
+            op_loop_void
+                local_get 14
+                local_get 6
+                i32_ge_u
+                op_br_if 1
+
+                i64_const 0
+                local_set 20 ; d0 = 0
+                i64_const 0
+                local_set 21 ; d1 = 0
+                i32_const 0
+                local_set 15 ; c = 0
+
+                op_block_void
+                    op_loop_void
+                        local_get 15
+                        local_get 7
+                        i32_ge_u
+                        op_br_if 1
+
+                        ; flat = r * cols + c
+                        local_get 14
+                        local_get 7
+                        i32_mul
+                        local_get 15
+                        i32_add
+                        local_tee 16
+
+                        ; woff = (flat >> 5) << 2
+                        i32_const 5
+                        i32_shr_u
+                        i32_const 2
+                        i32_shl
+                        local_set 17
+
+                        ; mask = 1 << (flat & 31)
+                        i32_const 1
+                        local_get 16
+                        i32_const 31
+                        i32_and
+                        i32_shl
+                        local_set 18
+
+                        ; xv = x[c]
+                        local_get 4
+                        local_get 15
+                        i32_const 2
+                        i32_shl
+                        i32_add
+                        i32_load 2, 0
+                        local_set 19
+
+                        ; Plane 0 accumulate
+                        local_get 0
+                        local_get 17
+                        i32_add
+                        i32_load 2, 0
+                        local_get 18
+                        i32_and
+                        op_if_void
+                            local_get 20
+                            local_get 19
+                            i64_extend_i32_s
+                            i64_add
+                            local_set 20
+                        op_else
+                            local_get 1
+                            local_get 17
+                            i32_add
+                            i32_load 2, 0
+                            local_get 18
+                            i32_and
+                            op_if_void
+                                local_get 20
+                                local_get 19
+                                i64_extend_i32_s
+                                i64_sub
+                                local_set 20
+                            op_end
+                        op_end
+
+                        ; Plane 1 accumulate (if p1 != 0)
+                        local_get 11
+                        op_if_void
+                            local_get 2
+                            local_get 17
+                            i32_add
+                            i32_load 2, 0
+                            local_get 18
+                            i32_and
+                            op_if_void
+                                local_get 21
+                                local_get 19
+                                i64_extend_i32_s
+                                i64_add
+                                local_set 21
+                            op_else
+                                local_get 3
+                                local_get 17
+                                i32_add
+                                i32_load 2, 0
+                                local_get 18
+                                i32_and
+                                op_if_void
+                                    local_get 21
+                                    local_get 19
+                                    i64_extend_i32_s
+                                    i64_sub
+                                    local_set 21
+                                op_end
+                            op_end
+                        op_end
+
+                        local_get 15
+                        i32_const 1
+                        i32_add
+                        local_set 15
+                        op_br 0
+                    op_end
+                op_end
+
+                ; y[r] = apply_pq_i64(d0, p0, q0, s0) + apply_pq_i64(d1, p1, q1, s1)
+                local_get 5
+                local_get 14
+                i32_const 2
+                i32_shl
+                i32_add
+
+                local_get 20
+                local_get 8
+                local_get 9
+                local_get 10
+                op_call 1
+
+                local_get 21
+                local_get 11
+                local_get 12
+                local_get 13
+                op_call 1
+
+                i64_add
+                i32_wrap_i64
+                i32_store 2, 0
+
+                local_get 14
+                i32_const 1
+                i32_add
+                local_set 14
+                op_br 0
+            op_end
+        op_end
+
+        local_get 5
+        local_get 6
+        i32_const 2
+        i32_shl
+        op_call 8
+        op_end
+    f4_end:
+
+    ; ========================================================================
+    ; Func 5: kv_attend_and_cache(
+    ;   q_ptr=0, k_ptr=1, v_ptr=2, k_cache=3, v_cache=4, out_ptr=5, pos=6, dim=7) -> i32
+    ; Appends K/V at slot `pos` and computes exact integer causal attention over 0..=pos!
+    ; Uses exact positive rational weights w_t = max(1, 65536 + dot(q, k_t)) / sum_w (0 floats!).
+    ; Locals: 8=i, 9=t, 10=slot_off (i32), 11=dot (i64), 12=sum_w (i64), 13=w (i64)
+    ; ========================================================================
+    uleb128_2b (f5_end - f5_start)
+    f5_start:
+        uleb128 2
+        uleb128 3
+        db WASM_I32 ; 8=i, 9=t, 10=slot_off
+        uleb128 3
+        db WASM_I64 ; 11=dot, 12=sum_w, 13=w
+
+        ; 1. Store K and V into cache[pos * dim .. (pos+1) * dim] and zero out_ptr[0..dim]
+        local_get 6
+        local_get 7
+        i32_mul
+        i32_const 2
+        i32_shl
+        local_set 10 ; byte offset for slot `pos`
+
+        i32_const 0
+        local_set 8
+        op_block_void
+            op_loop_void
+                local_get 8
+                local_get 7
+                i32_ge_u
+                op_br_if 1
+
+                ; k_cache[slot + i] = k[i]
+                local_get 3
+                local_get 10
+                i32_add
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                local_get 1
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i32_store 2, 0
+
+                ; v_cache[slot + i] = v[i]
+                local_get 4
+                local_get 10
+                i32_add
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                local_get 2
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i32_store 2, 0
+
+                ; out_ptr[i] = 0
+                local_get 5
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_const 0
+                i32_store 2, 0
+
+                local_get 8
+                i32_const 1
+                i32_add
+                local_set 8
+                op_br 0
+            op_end
+        op_end
+
+        ; 2. Causal accumulate over t in 0..=pos:
+        ;    w_t = clamp_pos(65536 + (dot(q, k_cache[t]) >> 2))
+        ;    out[i] += (w_t * v_cache[t][i]) >> 16
+        ;    sum_w += w_t
+        i64_const 0
+        local_set 12 ; sum_w = 0
+        i32_const 0
+        local_set 9  ; t = 0
+
+        op_block_void
+            op_loop_void
+                local_get 9
+                local_get 6
+                i32_gt_s
+                op_br_if 1
+
+                local_get 9
+                local_get 7
+                i32_mul
+                i32_const 2
+                i32_shl
+                local_set 10 ; t byte offset
+
+                ; dot = sum_i (q[i] * k_cache[t][i]) >> 16
+                i64_const 0
+                local_set 11
+                i32_const 0
+                local_set 8
+                op_block_void
+                    op_loop_void
+                        local_get 8
+                        local_get 7
+                        i32_ge_u
+                        op_br_if 1
+
+                        local_get 0
+                        local_get 8
+                        i32_const 2
+                        i32_shl
+                        i32_add
+                        i32_load 2, 0
+                        i64_extend_i32_s
+
+                        local_get 3
+                        local_get 10
+                        i32_add
+                        local_get 8
+                        i32_const 2
+                        i32_shl
+                        i32_add
+                        i32_load 2, 0
+                        i64_extend_i32_s
+
+                        i64_mul
+                        i64_const 16
+                        i64_shr_s
+                        local_get 11
+                        i64_add
+                        local_set 11
+
+                        local_get 8
+                        i32_const 1
+                        i32_add
+                        local_set 8
+                        op_br 0
+                    op_end
+                op_end
+
+                ; w = 65536 + (dot >> 2); if w < 256 -> w = 256
+                i64_const 65536
+                local_get 11
+                i64_const 2
+                i64_shr_s
+                i64_add
+                local_tee 13
+                i64_const 256
+                i64_lt_u
+                op_if_void
+                    i64_const 256
+                    local_set 13
+                op_end
+
+                ; sum_w += w
+                local_get 12
+                local_get 13
+                i64_add
+                local_set 12
+
+                ; out[i] += (w * v_cache[t][i]) >> 16
+                i32_const 0
+                local_set 8
+                op_block_void
+                    op_loop_void
+                        local_get 8
+                        local_get 7
+                        i32_ge_u
+                        op_br_if 1
+
+                        local_get 5
+                        local_get 8
+                        i32_const 2
+                        i32_shl
+                        i32_add
+
+                        local_get 5
+                        local_get 8
+                        i32_const 2
+                        i32_shl
+                        i32_add
+                        i32_load 2, 0
+
+                        local_get 13
+                        local_get 4
+                        local_get 10
+                        i32_add
+                        local_get 8
+                        i32_const 2
+                        i32_shl
+                        i32_add
+                        i32_load 2, 0
+                        i64_extend_i32_s
+                        i64_mul
+                        i64_const 16
+                        i64_shr_s
+                        i32_wrap_i64
+                        i32_add
+                        i32_store 2, 0
+
+                        local_get 8
+                        i32_const 1
+                        i32_add
+                        local_set 8
+                        op_br 0
+                    op_end
+                op_end
+
+                local_get 9
+                i32_const 1
+                i32_add
+                local_set 9
+                op_br 0
+            op_end
+        op_end
+
+        ; 3. Normalize out[i] = (out[i] << 16) / sum_w
+        i32_const 0
+        local_set 8
+        op_block_void
+            op_loop_void
+                local_get 8
+                local_get 7
+                i32_ge_u
+                op_br_if 1
+
+                local_get 5
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+
+                local_get 5
+                local_get 8
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                i64_extend_i32_s
+                i64_const 16
+                i64_shl
+                local_get 12
+                i64_div_s
+                i32_wrap_i64
+                i32_store 2, 0
+
+                local_get 8
+                i32_const 1
+                i32_add
+                local_set 8
+                op_br 0
+            op_end
+        op_end
+
+        local_get 5
+        local_get 7
+        i32_const 2
+        i32_shl
+        op_call 8
+        op_end
+    f5_end:
+
+    ; ========================================================================
+    ; Func 6: argmax_i32(logits_ptr=0, len=1) -> i32 (best_idx)
+    ; Locals: 2=i, 3=best_idx, 4=best_val, 5=v
+    ; ========================================================================
+    uleb128_2b (f6_end - f6_start)
+    f6_start:
+        uleb128 1
+        uleb128 4
+        db WASM_I32
+
+        local_get 1
+        i32_eqz
+        op_if_void
+            i32_const 0
+            op_return
+        op_end
+
+        i32_const 0
+        local_set 3 ; best_idx = 0
+        local_get 0
+        i32_load 2, 0
+        local_set 4 ; best_val = logits[0]
+        i32_const 1
+        local_set 2 ; i = 1
+
+        op_block_void
+            op_loop_void
+                local_get 2
+                local_get 1
+                i32_ge_u
+                op_br_if 1
+
+                local_get 0
+                local_get 2
+                i32_const 2
+                i32_shl
+                i32_add
+                i32_load 2, 0
+                local_tee 5
+                local_get 4
+                i32_gt_s
+                op_if_void
+                    local_get 5
+                    local_set 4
+                    local_get 2
+                    local_set 3
+                op_end
+
+                local_get 2
+                i32_const 1
+                i32_add
+                local_set 2
+                op_br 0
+            op_end
+        op_end
+
+        local_get 3
+        op_end
+    f6_end:
+
+    ; ========================================================================
+    ; Func 7: cascade_dispatch(token_id=0, a=1, b=2) -> i32
+    ; ========================================================================
+    uleb128_2b (f7_end - f7_start)
+    f7_start:
+        uleb128 1
+        uleb128 1
+        db WASM_I32
+
+        local_get 0
+        i32_const ROUTE_MATH_GCD
+        i32_eq
+        op_if_void
+            op_block_void
+                op_loop_void
+                    local_get 2
+                    i32_eqz
+                    op_br_if 1
+                    local_get 1
+                    local_get 2
+                    i32_rem_u
+                    local_set 3
+                    local_get 2
+                    local_set 1
+                    local_get 3
+                    local_set 2
+                    op_br 0
+                op_end
+            op_end
+            local_get 1
+            op_return
+        op_end
+
+        local_get 0
+        i32_const ROUTE_PQ_SNAP
+        i32_eq
+        op_if_void
+            local_get 1
+            local_get 2
+            i32_gt_s
+            op_if_void
+                i32_const 1
+                op_return
+            op_end
+            local_get 1
+            i32_const 0
+            local_get 2
+            i32_sub
+            i32_lt_s
+            op_if_void
+                i32_const -1
+                op_return
+            op_end
+            i32_const 0
+            op_return
+        op_end
+
+        local_get 0
+        i32_const ROUTE_SORT_PAIR
+        i32_eq
+        op_if_void
+            local_get 1
+            local_get 2
+            i32_gt_s
+            op_if_void
+                local_get 1
+                local_set 3
+                local_get 2
+                local_set 1
+                local_get 3
+                local_set 2
+            op_end
+            local_get 2
+            i32_const 16
+            i32_shl
+            local_get 1
+            i32_const 65535
+            i32_and
+            i32_or
+            op_return
+        op_end
+
+        local_get 0
+        i32_const ROUTE_PHX_SEAL
+        i32_eq
+        op_if_void
+            i32_const (PHX_SEAL_BYTE shl 24)
+            local_get 1
+            local_get 2
+            i32_xor
+            i32_const 0x00FFFFFF
+            i32_and
+            i32_or
+            op_return
+        op_end
+
+        local_get 1
+        local_get 2
+        i32_add
+        op_end
+    f7_end:
+
+    ; ========================================================================
+    ; Func 8: phx_fnv1a(ptr=0, len=1) -> i32
+    ; ========================================================================
+    uleb128_2b (f8_end - f8_start)
+    f8_start:
+        uleb128 1
+        uleb128 2
+        db WASM_I32
+
+        i32_const -2128831035
+        local_set 2
+        i32_const 0
+        local_set 3
+
+        op_block_void
+            op_loop_void
+                local_get 3
+                local_get 1
+                i32_ge_u
+                op_br_if 1
+
+                local_get 2
+                local_get 0
+                local_get 3
+                i32_add
+                i32_load8_u 0, 0
+                i32_xor
+                i32_const 16777619
+                i32_mul
+                local_set 2
+
+                local_get 3
+                i32_const 1
+                i32_add
+                local_set 3
+                op_br 0
+            op_end
+        op_end
+
+        local_get 2
+        op_end
+    f8_end:
+code_sec_end:

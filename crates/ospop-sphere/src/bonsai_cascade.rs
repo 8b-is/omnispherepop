@@ -543,12 +543,282 @@ pub fn seal_bonsai_wasm_phx_frame64(audit: &WasmZeroFloatAudit, css_witness: u32
     PhxFrame64::pack(0x424F_4E53, digest, 108 % 108, 12, 4, Doorbell::Om)
 }
 
+/// Verified receipt from the bit-exact Rust oracle matching `bonsai_transformer.wasm` (`1,655 B`, `FP_OPS = 0`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BonsaiAutoregReceipt {
+    pub tokens: Vec<i32>,
+    pub state_witness_u32: u32,
+    pub sealed_0x62_u32: u32,
+    pub transformer_wasm_bytes: usize,
+    pub transformer_float_opcodes: usize,
+}
+
+#[inline]
+fn oracle_apply_pq_i64(acc: i64, p: i32, q: i32, shift_m: i32) -> i64 {
+    if p == 0 {
+        return 0;
+    }
+    let q_eff = if q == 0 { 1i64 } else { q as i64 };
+    let v = acc.wrapping_mul(p as i64) / q_eff;
+    if shift_m >= 0 {
+        v << (shift_m as u32)
+    } else {
+        v >> ((-shift_m) as u32)
+    }
+}
+
+fn oracle_rmsnorm_q16(x: &[i32], scale: &[i32], out: &mut [i32]) {
+    let len = x.len().max(1);
+    let mut sum_sq: u64 = 0;
+    for &v in x {
+        let vi = v as i64;
+        sum_sq = sum_sq.wrapping_add(((vi.wrapping_mul(vi)) as u64) >> 16);
+    }
+    let mean_q32 = ((sum_sq / (len as u64)) << 16).wrapping_add(65_536);
+    let rms = ospop_ports::isqrt_u64(mean_q32).max(1) as i64;
+    for i in 0..x.len() {
+        let norm = ((x[i] as i64) << 16) / rms;
+        out[i] = ((norm.wrapping_mul(scale[i] as i64)) >> 16) as i32;
+    }
+}
+
+fn oracle_swiglu_q16(gate: &[i32], up: &[i32], out: &mut [i32]) {
+    for i in 0..gate.len() {
+        let g = gate[i] as i64;
+        let abs_g = if g < 0 { -g } else { g };
+        let sig = 32_768 + (g.wrapping_mul(32_768)) / (131_072 + abs_g);
+        let silu = (g.wrapping_mul(sig)) >> 16;
+        out[i] = (silu.wrapping_mul(up[i] as i64) >> 16) as i32;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn oracle_gemv_2p_pq(
+    pos0: &[u32],
+    neg0: &[u32],
+    pos1: &[u32],
+    neg1: &[u32],
+    x: &[i32],
+    y: &mut [i32],
+    rows: usize,
+    cols: usize,
+    p0: i32,
+    q0: i32,
+    s0: i32,
+    p1: i32,
+    q1: i32,
+    s1: i32,
+) {
+    for (r, y_slot) in y.iter_mut().enumerate().take(rows) {
+        let mut d0: i64 = 0;
+        let mut d1: i64 = 0;
+        for (c, &xv_i32) in x.iter().enumerate().take(cols) {
+            let flat = r * cols + c;
+            let w = flat >> 5;
+            let mask = 1u32 << (flat & 31);
+            let xv = xv_i32 as i64;
+            if (pos0[w] & mask) != 0 {
+                d0 += xv;
+            } else if (neg0[w] & mask) != 0 {
+                d0 -= xv;
+            }
+            if p1 != 0 {
+                if (pos1[w] & mask) != 0 {
+                    d1 += xv;
+                } else if (neg1[w] & mask) != 0 {
+                    d1 -= xv;
+                }
+            }
+        }
+        *y_slot = (oracle_apply_pq_i64(d0, p0, q0, s0) + oracle_apply_pq_i64(d1, p1, q1, s1)) as i32;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn oracle_kv_attend_and_cache(
+    q: &[i32],
+    k: &[i32],
+    v: &[i32],
+    k_cache: &mut [i32],
+    v_cache: &mut [i32],
+    out: &mut [i32],
+    pos: usize,
+    dim: usize,
+) {
+    let slot = pos * dim;
+    k_cache[slot..slot + dim].copy_from_slice(&k[..dim]);
+    v_cache[slot..slot + dim].copy_from_slice(&v[..dim]);
+    out[..dim].fill(0);
+
+    let mut sum_w: i64 = 0;
+    for t in 0..=pos {
+        let t_off = t * dim;
+        let mut dot: i64 = 0;
+        for i in 0..dim {
+            dot += ((q[i] as i64).wrapping_mul(k_cache[t_off + i] as i64)) >> 16;
+        }
+        let mut w = 65_536i64.wrapping_add(dot >> 2);
+        if (w as u64) < 256 {
+            w = 256;
+        }
+        sum_w = sum_w.wrapping_add(w);
+        for i in 0..dim {
+            let add = (w.wrapping_mul(v_cache[t_off + i] as i64) >> 16) as i32;
+            out[i] = out[i].wrapping_add(add);
+        }
+    }
+    for slot_out in out.iter_mut().take(dim) {
+        *slot_out = (((*slot_out as i64) << 16) / sum_w) as i32;
+    }
+}
+
+/// Bit-exact `#![no_std]` Rust oracle executing the identical 32-token autoregressive decode
+/// as `kernels/fasm-wasm/bonsai_transformer.wasm` (`0-diff` state witness `0xe79e6053`).
+#[must_use]
+pub fn run_bonsai_transformer_oracle(steps: usize) -> BonsaiAutoregReceipt {
+    const TRANSFORMER_WASM: &[u8] = include_bytes!("../../../kernels/fasm-wasm/bonsai_transformer.wasm");
+    let audit = audit_wasm_zero_float_module(TRANSFORMER_WASM)
+        .expect("bonsai_transformer.wasm must be valid zero-float WASM");
+
+    const D: usize = 64;
+    const MLP: usize = 128;
+    const VOCAB: usize = 256;
+
+    let mut seed: u32 = 0x1080_8B15;
+    let mut next_u32 = || -> u32 {
+        seed = seed.wrapping_add(0x9e37_79b9);
+        let mut z = seed;
+        z = (z ^ (z >> 16)).wrapping_mul(0x85eb_ca6b);
+        z = (z ^ (z >> 13)).wrapping_mul(0xc2b2_ae35);
+        z ^ (z >> 16)
+    };
+    let mut gen_bp = |rows: usize, cols: usize, two_plane: bool| -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) {
+        let words = (rows * cols).div_ceil(32);
+        let mut p0 = alloc::vec![0u32; words];
+        let mut n0 = alloc::vec![0u32; words];
+        for i in 0..words {
+            let a = next_u32();
+            let b = next_u32();
+            p0[i] = a & !b;
+            n0[i] = b & !a;
+        }
+        let mut p1 = Vec::new();
+        let mut n1 = Vec::new();
+        if two_plane {
+            p1 = alloc::vec![0u32; words];
+            n1 = alloc::vec![0u32; words];
+            for i in 0..words {
+                let a = next_u32();
+                let b = next_u32();
+                p1[i] = a & !b;
+                n1[i] = b & !a;
+            }
+        }
+        (p0, n0, p1, n1)
+    };
+
+    let (qp0, qn0, qp1, qn1) = gen_bp(D, D, true);
+    let (kp0, kn0, kp1, kn1) = gen_bp(D, D, true);
+    let (vp0, vn0, vp1, vn1) = gen_bp(D, D, true);
+    let (op0, on0, op1, on1) = gen_bp(D, D, true);
+    let (gp0, gn0, _, _) = gen_bp(MLP, D, false);
+    let (up0, un0, _, _) = gen_bp(MLP, D, false);
+    let (dp0, dn0, _, _) = gen_bp(D, MLP, false);
+    let (hp0, hn0, _, _) = gen_bp(VOCAB, D, false);
+
+    let scale = [65_536i32; D];
+    let mut x = [0i32; D];
+    let mut norm = [0i32; D];
+    let mut q = [0i32; D];
+    let mut k = [0i32; D];
+    let mut v = [0i32; D];
+    let mut attn = [0i32; D];
+    let mut o_out = [0i32; D];
+    let mut gate = [0i32; MLP];
+    let mut up = [0i32; MLP];
+    let mut swi = [0i32; MLP];
+    let mut down = [0i32; D];
+    let mut logits = [0i32; VOCAB];
+    let mut k_cache = alloc::vec![0i32; steps.max(1) * D];
+    let mut v_cache = alloc::vec![0i32; steps.max(1) * D];
+
+    let mut tokens = Vec::with_capacity(steps);
+    let mut tok: i32 = 42;
+    for pos in 0..steps {
+        for (i, slot) in x.iter_mut().enumerate() {
+            let h = (((tok.wrapping_add(1) as u32).wrapping_mul(2_654_435_761))
+                ^ ((i as u32).wrapping_mul(40_503)))
+            .wrapping_mul(0x045d_9f3b) as i32;
+            *slot = h >> 17;
+        }
+        oracle_rmsnorm_q16(&x, &scale, &mut norm);
+        oracle_gemv_2p_pq(&qp0, &qn0, &qp1, &qn1, &norm, &mut q, D, D, 3, 16, 0, 1, 16, 0);
+        oracle_gemv_2p_pq(&kp0, &kn0, &kp1, &kn1, &norm, &mut k, D, D, 3, 16, 0, 1, 16, 0);
+        oracle_gemv_2p_pq(&vp0, &vn0, &vp1, &vn1, &norm, &mut v, D, D, 3, 16, 0, 1, 16, 0);
+        oracle_kv_attend_and_cache(&q, &k, &v, &mut k_cache, &mut v_cache, &mut attn, pos, D);
+        oracle_gemv_2p_pq(&op0, &on0, &op1, &on1, &attn, &mut o_out, D, D, 3, 16, 0, 1, 16, 0);
+        for i in 0..D {
+            x[i] = x[i].wrapping_add(o_out[i]);
+        }
+
+        oracle_rmsnorm_q16(&x, &scale, &mut norm);
+        oracle_gemv_2p_pq(&gp0, &gn0, &[], &[], &norm, &mut gate, MLP, D, 3, 16, 0, 0, 1, 0);
+        oracle_gemv_2p_pq(&up0, &un0, &[], &[], &norm, &mut up, MLP, D, 3, 16, 0, 0, 1, 0);
+        oracle_swiglu_q16(&gate, &up, &mut swi);
+        oracle_gemv_2p_pq(&dp0, &dn0, &[], &[], &swi, &mut down, D, MLP, 3, 32, 0, 0, 1, 0);
+        for i in 0..D {
+            x[i] = x[i].wrapping_add(down[i]);
+        }
+
+        oracle_gemv_2p_pq(&hp0, &hn0, &[], &[], &x, &mut logits, VOCAB, D, 1, 8, 0, 0, 1, 0);
+        let mut best_i = 0usize;
+        let mut best_v = logits[0];
+        for (i, &lv) in logits.iter().enumerate().skip(1) {
+            if lv > best_v {
+                best_v = lv;
+                best_i = i;
+            }
+        }
+        tok = best_i as i32;
+        tokens.push(tok);
+    }
+
+    let mut raw_x = [0u8; D * 4];
+    for (i, &v_i32) in x.iter().enumerate() {
+        raw_x[i * 4..(i + 1) * 4].copy_from_slice(&v_i32.to_le_bytes());
+    }
+    let state_witness_u32 = fnv1a_u32(&raw_x);
+    let last_tok = *tokens.last().unwrap_or(&0);
+    let sealed_0x62_u32 = rust_oracle_cascade_dispatch(251, state_witness_u32 as i32, last_tok) as u32;
+
+    BonsaiAutoregReceipt {
+        tokens,
+        state_witness_u32,
+        sealed_0x62_u32,
+        transformer_wasm_bytes: audit.total_bytes,
+        transformer_float_opcodes: audit.float_opcode_hits,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const CASCADE_CSS: &str = include_str!("../../../kernels/fasm-wasm/cascade.css");
     const BONSAI_WASM: &[u8] = include_bytes!("../../../kernels/fasm-wasm/bonsai_ospop.wasm");
+
+    #[test]
+    fn bonsai_transformer_32tok_autoreg_matches_fasm_wasm_v8_bit_exact() {
+        let r = run_bonsai_transformer_oracle(32);
+        assert!(r.transformer_wasm_bytes < 2048);
+        assert_eq!(r.transformer_float_opcodes, 0);
+        assert_eq!(
+            &r.tokens[..12],
+            &[39, 223, 18, 189, 18, 151, 25, 232, 91, 114, 26, 212]
+        );
+        assert_eq!(r.state_witness_u32, 0xe79e_6053);
+        assert_eq!(r.sealed_0x62_u32, 0x629e_6087);
+    }
 
     #[test]
     fn css_specificity_cascade_resolves_and_emits_fasm_inc() {

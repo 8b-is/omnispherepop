@@ -1237,8 +1237,8 @@ fn run() -> Result<(), String> {
         Command::Bonsai => {
             use ospop_sphere::bonsai_cascade::{
                 audit_wasm_zero_float_module, emit_fasm_cascade_inc, parse_cascade_css,
-                resolve_cascade, rust_oracle_cascade_dispatch, rust_oracle_hadamard_8,
-                seal_bonsai_wasm_phx_frame64, BonsaiObliterated44mBudget,
+                resolve_cascade, run_bonsai_transformer_oracle, rust_oracle_cascade_dispatch,
+                rust_oracle_hadamard_8, seal_bonsai_wasm_phx_frame64, BonsaiObliterated44mBudget,
             };
 
             const CASCADE_CSS: &str = include_str!("../../../kernels/fasm-wasm/cascade.css");
@@ -1246,6 +1246,7 @@ fn run() -> Result<(), String> {
 
             let audit = audit_wasm_zero_float_module(BONSAI_WASM)
                 .map_err(|e| format!("wasm audit failed: {e}"))?;
+            let autoreg = run_bonsai_transformer_oracle(32);
             let rules = parse_cascade_css(CASCADE_CSS);
             let attn = resolve_cascade(&rules, None, &["circuit", "attention"]);
             let pq = resolve_cascade(&rules, Some("token-246"), &["circuit", "pq"]);
@@ -1295,6 +1296,11 @@ fn run() -> Result<(), String> {
                 "cascade_gcd_108_42": gcd_108_42,
                 "cascade_snap_neg": snap_neg,
                 "cascade_seal_0x62": format!("0x{:08x}", seal_word),
+                "transformer_wasm_bytes": autoreg.transformer_wasm_bytes,
+                "transformer_float_opcodes": autoreg.transformer_float_opcodes,
+                "autoreg_32tok_first8": &autoreg.tokens[..8],
+                "autoreg_state_witness": format!("0x{:08x}", autoreg.state_witness_u32),
+                "autoreg_sealed_0x62": format!("0x{:08x}", autoreg.sealed_0x62_u32),
                 "frame64_ok": frame64_ok,
             });
             if cli.json {
@@ -1307,8 +1313,15 @@ fn run() -> Result<(), String> {
                     "bonsai-obliterated-44m x cascading-css -> FASM-WASM (FP_OPS=0, 0 float opcodes)"
                 );
                 println!(
-                    "  FASM->WASM  : {} B binary ({} B code, 0 float opcodes) vs SHADOW-50M 159 KiB ({:.1}x smaller!) | witness=0x{:08x}",
+                    "  micro-kernel: {} B binary ({} B code, 0 float opcodes) vs SHADOW-50M 159 KiB ({:.1}x smaller!) | witness=0x{:08x}",
                     audit.total_bytes, audit.code_section_bytes, kernel_ratio, audit.witness_u32
+                );
+                println!(
+                    "  autoreg-llm : {} B FULL Transformer WASM (0 float opcodes) | 32-tok stream={:?}... | state=0x{:08x} | 0x62=0x{:08x}",
+                    autoreg.transformer_wasm_bytes,
+                    &autoreg.tokens[..8],
+                    autoreg.state_witness_u32,
+                    autoreg.sealed_0x62_u32
                 );
                 println!(
                     "  44M weights : {:.2} MB (1-plane 1.6b) / {:.2} MB (hybrid 2p-attn) vs {:.1} MB FP32 ({:.2}x smaller; SHADOW-50M = 19.8 MB)",
